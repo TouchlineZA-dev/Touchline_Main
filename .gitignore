@@ -16,3 +16,4 @@ frontend/dist/
 Touchline API/**/bin/
 Touchline API/**/obj/
 touchline-sync-merged/
+touchline-api/

@@ -1,3 +1,6 @@
+// Client API interfaces aligned with Touchline.Api (ASP.NET Core 10)
+// Source: https://github.com/TouchlineZA-dev/touchline-api.git
+
 export interface ApiPlayer {
   id: number;
   sportmonksPlayerId?: number;
@@ -12,8 +15,11 @@ export interface ApiPlayer {
 
 export interface ApiFixture {
   id: number;
+  sportmonksFixtureId?: number;
   homeTeam: string;
   awayTeam: string;
+  homeTeamId?: number | null;
+  awayTeamId?: number | null;
   homeCrest?: string | null;
   awayCrest?: string | null;
   homeScore?: number | null;
@@ -26,6 +32,7 @@ export interface ApiFixture {
 export interface ApiStanding {
   position: number;
   team: string;
+  teamId?: number;
   crest?: string | null;
   played: number;
   won: number;
@@ -47,48 +54,76 @@ export interface ApiArticle {
   tag?: string;
 }
 
-export interface FantasyPick {
+// --- Fantasy DTOs (Touchline.Api.Models) ---
+
+export interface FantasyPickRequest {
   playerId: number;
-  slot: number;
+  slot: number; // 0..10 starting, 11..14 bench
   isCaptain: boolean;
   isViceCaptain: boolean;
   isBench: boolean;
-  player?: ApiPlayer | null;
 }
 
-export interface FantasyTeam {
+export interface SaveSquadRequest {
+  formation: string; // e.g., '4-4-2', '4-3-3'
+  picks: FantasyPickRequest[];
+}
+
+export interface CreateTeamRequest {
   teamName: string;
-  formation: string;
+}
+
+export interface FantasyTeamSummary {
+  id: number;
+  name: string;
   budgetRemaining: number;
-  picks: FantasyPick[];
-  activeChip?: string | null;
-  usedChips?: string[];
-  totalPoints?: number;
-  gameweekPoints?: number;
+  totalPoints: number;
+  gameweekPoints: number;
 }
 
-export interface SaveTeamPayload {
-  teamName: string;
+export interface FantasySquadSnapshot {
+  team: FantasyTeamSummary;
   formation: string;
-  picks: {
-    playerId: number;
-    slot: number;
-    isCaptain: boolean;
-    isViceCaptain: boolean;
-    isBench: boolean;
-  }[];
+  squad: {
+    version: number;
+    picks: {
+      playerId: number;
+      slot: number;
+      isCaptain: boolean;
+      isViceCaptain: boolean;
+      isBench: boolean;
+      player: ApiPlayer;
+    }[];
+  } | null;
+  activeChip?: string | null;
+  usedChips: string[];
 }
 
-export interface FantasyLeague {
-  id: string;
+export interface ChipRequest {
+  chip: 'bench_boost' | 'triple_captain' | 'wildcard';
+}
+
+export interface CreateLeagueRequest {
+  name: string;
+}
+
+export interface JoinLeagueRequest {
+  code: string;
+}
+
+export interface LeagueSummary {
+  id: number | string;
   name: string;
   code?: string;
-  isOwner?: boolean;
+  rank: number;
+  memberCount: number;
+  isOwner: boolean;
 }
 
-export interface LeagueStanding {
+export interface LeagueStandingRow {
   rank: number;
   teamName: string;
+  managerName: string;
   totalPoints: number;
   gameweekPoints: number;
 }
