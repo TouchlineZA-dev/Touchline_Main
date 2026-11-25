@@ -12,8 +12,15 @@ const devHost = Platform.OS === 'android' ? '10.0.2.2' : 'localhost';
 
 const trimSlash = (url: string) => url.replace(/\/+$/, '');
 
+const getApiBaseUrl = () => {
+  const envUrl = process.env.EXPO_PUBLIC_API_BASE_URL;
+  if (!envUrl) return `http://${devHost}:5147/api/v1`;
+  const trimmed = trimSlash(envUrl);
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
+};
+
 export const AppConfig = {
-  apiBaseUrl: trimSlash(process.env.EXPO_PUBLIC_API_BASE_URL || `http://${devHost}:5147/api/v1`),
+  apiBaseUrl: getApiBaseUrl(),
   newsApiBaseUrl: trimSlash(process.env.EXPO_PUBLIC_NEWS_API_BASE_URL || `http://${devHost}:3000/api`),
   requestTimeoutMs: 20000,
   supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://exyzbdbitrsidompguda.supabase.co',
