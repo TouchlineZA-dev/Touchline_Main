@@ -4,21 +4,34 @@ import {
   ApiArticle,
   ApiFixture,
   ApiPlayer,
-  ApiStanding,
-  ChipRequest,
-  CreateLeagueRequest,
-  CreateTeamRequest,
-  FantasySquadSnapshot,
-  FantasyTeamSummary,
-  JoinLeagueRequest,
-  LeagueStandingRow,
+  ApiTeam,
+  FantasyTeam,
+  Gameweek,
+  LeagueStandings,
   LeagueSummary,
-  SaveSquadRequest,
+  Me,
+  NewsCategory,
+  Season,
+  SeasonRef,
+  Snapshot,
+  Squad,
+  SquadRequest,
+  TeamPoints,
 } from './types';
 
-class ApiClient {
-  private baseUrl = AppConfig.apiBaseUrl;
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
 
+interface RequestOptions extends RequestInit {
+  auth?: boolean;
+  baseUrl?: string;
+}
+
+class ApiClient {
   private async getAuthToken(): Promise<string | null> {
     try {
       const { data } = await supabase.auth.getSession();
@@ -28,127 +41,135 @@ class ApiClient {
     }
   }
 
-  private async request<T>(path: string, options: RequestInit = {}): Promise<T> {
-    const token = await this.getAuthToken();
+  private async request<T>(path: string, { auth = false, baseUrl = AppConfig.apiBaseUrl, ...options }: RequestOptions = {}): Promise<T> {
     const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...(options.headers as Record<string, string> || {}),
+      Accept: 'application/json',
+      ...((options.headers as Record<string, string>) || {}),
     };
+    if (options.body) headers['Content-Type'] = 'application/json';
 
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+    if (auth) {
+      const token = await this.getAuthToken();
+      if (!token) throw new ApiError('Sign in to continue.', 401);
+      headers.Authorization = `Bearer ${token}`;
     }
 
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      ...options,
-      headers,
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AppConfig.requestTimeoutMs);
+
+    let response: Response;
+    try {
+      response = await fetch(`${baseUrl}${path}`, { ...options, headers, signal: controller.signal });
+    } catch (e) {
+      const aborted = (e as Error)?.name === 'AbortError';
+      throw new ApiError(
+        aborted ? 'The server took too long to respond.' : `Can't reach the server at ${baseUrl}.`,
+        0,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
 
     if (!response.ok) {
-      let errorMessage = `Request failed (${response.status})`;
+      let message = `Request failed (${response.status})`;
       try {
-        const errorData = await response.json();
-        if (errorData?.detail) errorMessage = errorData.detail;
-        else if (errorData?.error) errorMessage = errorData.error;
-        else if (errorData?.title) errorMessage = errorData.title;
+        // ASP.NET returns ProblemDetails ({ title, detail }); the news service returns { error }.
+        const body = await response.json();
+        message = body?.detail || body?.error?.message || body?.error || body?.title || message;
       } catch {
-        // Fallback
+        // keep generic message
       }
-      throw new Error(errorMessage);
+      throw new ApiError(String(message), response.status);
     }
 
-    if (response.status === 204) {
-      return {} as T;
-    }
-
+    if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
   }
 
-  // --- Public Football Endpoints (/api/v1/...) ---
-
-  async getNews(max = 20): Promise<{ articles: ApiArticle[] }> {
-    return this.request<{ articles: ApiArticle[] }>(`/news/headlines?max=${max}`);
+  // --- Public football endpoints ---
+  getCurrentSeason() {
+    return this.request<Season>('/seasons/current');
   }
 
-  async getPlayers(): Promise<{ season: any; count: number; players: ApiPlayer[] }> {
-    return this.request<{ season: any; count: number; players: ApiPlayer[] }>('/players');
+  getTeams() {
+    return this.request<{ count: number; teams: ApiTeam[] }>('/teams');
   }
 
-  async getFixtures(from?: string, to?: string): Promise<{ season: any; count: number; fixtures: ApiFixture[] }> {
+  getPlayers() {
+    return this.request<{ season: SeasonRef; count: number; players: ApiPlayer[] }>('/players');
+  }
+
+  getFixtures(range: { from?: Date; to?: Date } = {}) {
     const params = new URLSearchParams();
-    if (from) params.set('from', from);
-    if (to) params.set('to', to);
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return this.request<{ season: any; count: number; fixtures: ApiFixture[] }>(`/fixtures${query}`);
+    if (range.from) params.set('from', range.from.toISOString());
+    if (range.to) params.set('to', range.to.toISOString());
+    const qs = params.toString();
+    return this.request<{ season: SeasonRef; count: number; fixtures: ApiFixture[] }>(`/fixtures${qs ? `?${qs}` : ''}`);
   }
 
-  async getStandings(): Promise<{ standings: ApiStanding[] }> {
-    return this.request<{ standings: ApiStanding[] }>('/standings');
+  getGameweeks(seasonId?: number) {
+    return this.request<{ count: number; gameweeks: Gameweek[] }>(`/gameweeks${seasonId ? `?seasonId=${seasonId}` : ''}`);
   }
 
-  // --- Authenticated ASP.NET Fantasy Endpoints (/api/v1/fantasy/...) ---
-
-  async getTeam(): Promise<FantasyTeamSummary> {
-    return this.request<FantasyTeamSummary>('/fantasy/team');
+  // --- News service ---
+  getNews(opts: { limit?: number; category?: string } = {}) {
+    const params = new URLSearchParams({ limit: String(opts.limit ?? 20) });
+    if (opts.category) params.set('category', opts.category);
+    return this.request<{ articles: ApiArticle[] }>(`/news?${params}`, { baseUrl: AppConfig.newsApiBaseUrl });
   }
 
-  async createTeam(payload: CreateTeamRequest): Promise<FantasyTeamSummary> {
-    return this.request<FantasyTeamSummary>('/fantasy/team', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  getNewsCategories() {
+    return this.request<{ categories: NewsCategory[] }>('/categories', { baseUrl: AppConfig.newsApiBaseUrl });
   }
 
-  async getTeamSnapshot(): Promise<FantasySquadSnapshot> {
-    return this.request<FantasySquadSnapshot>('/fantasy/team/snapshot');
+  // --- Authenticated endpoints ---
+  getMe() {
+    return this.request<Me>('/me', { auth: true });
   }
 
-  async saveSquad(payload: SaveSquadRequest): Promise<any> {
-    return this.request('/fantasy/team/squad', {
-      method: 'PUT',
-      body: JSON.stringify(payload),
-    });
+  getFantasyTeam() {
+    return this.request<FantasyTeam>('/fantasy/team', { auth: true });
   }
 
-  async saveLineup(payload: SaveSquadRequest, ifMatchEtag?: string): Promise<any> {
-    const headers: Record<string, string> = {};
-    if (ifMatchEtag) headers['If-Match'] = ifMatchEtag;
-
-    return this.request('/fantasy/team/lineup', {
-      method: 'PUT',
-      headers,
-      body: JSON.stringify(payload),
-    });
+  createFantasyTeam(name: string) {
+    return this.request<FantasyTeam>('/fantasy/team', { auth: true, method: 'POST', body: JSON.stringify({ name }) });
   }
 
-  async activateChip(payload: ChipRequest): Promise<any> {
-    return this.request('/fantasy/team/chips', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  getSnapshot() {
+    return this.request<Snapshot>('/fantasy/team/snapshot', { auth: true });
   }
 
-  async getMyLeagues(): Promise<LeagueSummary[]> {
-    return this.request<LeagueSummary[]>('/fantasy/leagues');
+  getSquad(gameweek?: number) {
+    return this.request<Squad>(`/fantasy/team/squad${gameweek ? `?gameweek=${gameweek}` : ''}`, { auth: true });
   }
 
-  async createLeague(payload: CreateLeagueRequest): Promise<LeagueSummary> {
-    return this.request<LeagueSummary>('/fantasy/leagues', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  saveSquad(payload: SquadRequest) {
+    return this.request<Squad>('/fantasy/team/squad', { auth: true, method: 'PUT', body: JSON.stringify(payload) });
   }
 
-  async joinLeague(payload: JoinLeagueRequest): Promise<any> {
-    return this.request('/fantasy/leagues/join', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    });
+  getPoints(gameweek?: number) {
+    return this.request<TeamPoints>(`/fantasy/team/points${gameweek ? `?gameweek=${gameweek}` : ''}`, { auth: true });
   }
 
-  async getLeagueStandings(leagueId: string | number, gameweek?: number): Promise<{ standings: LeagueStandingRow[] }> {
+  activateChip(chip: string, gameweek?: number) {
+    return this.request<Squad>('/fantasy/team/chips', { auth: true, method: 'POST', body: JSON.stringify({ chip, gameweek }) });
+  }
+
+  getMyLeagues() {
+    return this.request<LeagueSummary[]>('/fantasy/leagues', { auth: true });
+  }
+
+  createLeague(name: string) {
+    return this.request<LeagueSummary>('/fantasy/leagues', { auth: true, method: 'POST', body: JSON.stringify({ name }) });
+  }
+
+  joinLeague(code: string) {
+    return this.request<LeagueSummary>('/fantasy/leagues/join', { auth: true, method: 'POST', body: JSON.stringify({ code }) });
+  }
+
+  getLeagueStandings(leagueId: string, gameweek?: number) {
     const query = gameweek ? `?gameweek=${gameweek}` : '';
-    return this.request<{ standings: LeagueStandingRow[] }>(`/fantasy/leagues/${leagueId}/standings${query}`);
+    return this.request<LeagueStandings>(`/fantasy/leagues/${encodeURIComponent(leagueId)}/standings${query}`, { auth: true });
   }
 }
 
