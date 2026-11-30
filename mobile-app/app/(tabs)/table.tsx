@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
 import { ScreenState } from '@/src/components/ScreenState';
@@ -13,8 +13,7 @@ import { useAuth } from '@/src/lib/auth/AuthContext';
 
 type Section = 'Players' | 'Teams' | 'Standings';
 type Venue = 'Overall' | 'Home' | 'Away';
-type PositionFilter = 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATT';
-type PlayerView = 'Goals' | 'Assists' | 'Man of the Match' | 'Player List';
+type PlayerView = 'Goals' | 'Assists' | 'Man of the Match';
 
 async function loadStats() {
   const [fixtureData, teamData, playerData] = await Promise.all([api.getFixtures(), api.getTeams(), api.getPlayers()]);
@@ -27,13 +26,18 @@ export default function TableScreen() {
   const profile = useApi(() => user ? api.getMe() : Promise.resolve(null), [user?.id]);
   const [section, setSection] = useState<Section>('Standings');
   const [venue, setVenue] = useState<Venue>('Overall');
-  const [positionFilter, setPositionFilter] = useState<PositionFilter>('ALL');
   const [playerView, setPlayerView] = useState<PlayerView>('Goals');
+  const [expandedTeamId, setExpandedTeamId] = useState<number | null>(null);
+  const [teamSearch, setTeamSearch] = useState('');
   const rankings = useApi(() => api.getPlayerRankings(), []);
   const teams = data?.teams ?? [];
   const players = data?.players ?? [];
-  const rosteredPlayers = players.filter((player) => player.teamId != null && player.team);
-  const filteredPlayers = positionFilter === 'ALL' ? rosteredPlayers : rosteredPlayers.filter((player) => player.position === positionFilter);
+  const filteredTeams = teams.filter((team) => {
+    const query = teamSearch.trim().toLocaleLowerCase();
+    if (!query) return true;
+    return team.name.toLocaleLowerCase().includes(query)
+      || players.some((player) => player.teamId === team.id && player.name.toLocaleLowerCase().includes(query));
+  });
   const fixtures = data?.fixtures ?? [];
   const standings = useMemo(() => {
     const scopedFixtures: ApiFixture[] = fixtures.map((fixture) => {
@@ -98,19 +102,9 @@ export default function TableScreen() {
 
         {section === 'Players' ? (
           <View style={styles.playerViews}>
-            {(['Goals', 'Assists', 'Man of the Match', 'Player List'] as PlayerView[]).map((item) => (
+            {(['Goals', 'Assists', 'Man of the Match'] as PlayerView[]).map((item) => (
               <TouchableOpacity key={item} onPress={() => setPlayerView(item)} style={[styles.playerView, playerView === item && styles.playerViewActive]}>
                 <Text style={[styles.playerViewText, playerView === item && styles.playerViewTextActive]}>{item === 'Goals' ? 'Top scorers' : item === 'Assists' ? 'Assists' : item}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        ) : null}
-
-        {section === 'Players' && playerView === 'Player List' ? (
-          <View style={styles.positionFilters}>
-            {([['ALL', 'All'], ['GK', 'GK'], ['DEF', 'DEF'], ['MID', 'MID'], ['ATT', 'FWD']] as [PositionFilter, string][]).map(([value, label]) => (
-              <TouchableOpacity key={value} onPress={() => setPositionFilter(value)} style={[styles.positionFilter, positionFilter === value && styles.positionFilterActive]}>
-                <Text style={[styles.positionFilterText, positionFilter === value && styles.positionFilterTextActive]}>{label}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -141,12 +135,34 @@ export default function TableScreen() {
         ) : section === 'Teams' ? (
           teams.length ? (
             <>
+              <View style={styles.teamSearch}>
+                <Ionicons name="search" size={18} color={Brand.muted} />
+                <TextInput
+                  value={teamSearch}
+                  onChangeText={setTeamSearch}
+                  placeholder="Search a team or player"
+                  placeholderTextColor={Brand.muted}
+                  autoCapitalize="none"
+                  returnKeyType="search"
+                  accessibilityLabel="Search teams and players"
+                  style={styles.teamSearchInput}
+                />
+                {teamSearch.length ? <TouchableOpacity accessibilityLabel="Clear search" onPress={() => setTeamSearch('')}><Ionicons name="close-circle" size={18} color={Brand.muted} /></TouchableOpacity> : null}
+              </View>
               <Text style={styles.teamFormHeading}>SEASON FORM <Text style={styles.teamFormHint}>· last 5 matches</Text></Text>
-              {teams.map((team: ApiTeam) => <TeamRow key={team.id} team={team} form={formByTeam.get(team.id) ?? []} />)}
+              {filteredTeams.map((team: ApiTeam) => (
+                <TeamRow
+                  key={team.id}
+                  team={team}
+                  form={formByTeam.get(team.id) ?? []}
+                  players={players.filter((player) => player.teamId === team.id && player.team)}
+                  expanded={expandedTeamId === team.id}
+                  onPress={() => setExpandedTeamId((current) => current === team.id ? null : team.id)}
+                />
+              ))}
+              {!filteredTeams.length ? <ScreenState type="empty" light message="No team or player matches that search." /> : null}
             </>
           ) : <ScreenState type="empty" light message="No teams are available." />
-        ) : playerView === 'Player List' ? (
-          filteredPlayers.length ? filteredPlayers.map((player: ApiPlayer) => <PlayerRow key={player.id} player={player} />) : <ScreenState type="empty" light message="No signed players are available for this position." />
         ) : playerView === 'Man of the Match' ? (
           <ScreenState type="empty" light message="Man of the Match data is not available in the football database yet." />
         ) : rankings.loading && !rankings.data ? (
@@ -176,15 +192,23 @@ export default function TableScreen() {
   );
 }
 
-function TeamRow({ team, form }: { team: ApiTeam; form: Array<'W' | 'D' | 'L'> }) {
+function TeamRow({ team, form, players, expanded, onPress }: { team: ApiTeam; form: Array<'W' | 'D' | 'L'>; players: ApiPlayer[]; expanded: boolean; onPress: () => void }) {
   return (
-    <View style={styles.listRow}>
-      <Crest name={team.name} url={team.crestUrl} size={28} />
-      <View style={styles.teamRowInfo}>
-        <Text style={styles.listName} numberOfLines={1}>{team.name}</Text>
-        <TeamForm form={form} />
-      </View>
-      <Ionicons name="chevron-forward" size={18} color={Brand.muted} />
+    <View style={styles.teamCard}>
+      <TouchableOpacity accessibilityRole="button" accessibilityState={{ expanded }} onPress={onPress} style={styles.teamCardHeader}>
+        <Crest name={team.name} url={team.crestUrl} size={28} />
+        <View style={styles.teamRowInfo}>
+          <Text style={styles.listName} numberOfLines={1}>{team.name}</Text>
+          <TeamForm form={form} />
+        </View>
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={18} color={Brand.muted} />
+      </TouchableOpacity>
+      {expanded ? (
+        <View style={styles.squadList}>
+          <Text style={styles.squadHeading}>SQUAD <Text style={styles.teamFormHint}>· {players.length} players</Text></Text>
+          {players.length ? players.map((player) => <PlayerRow key={player.id} player={player} />) : <Text style={styles.noSquad}>No player squad data is available for this club yet.</Text>}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -220,11 +244,6 @@ const styles = StyleSheet.create({
   playerViewText: { fontFamily: Fonts.bodyMedium, fontSize: 12, color: '#43584C' },
   playerViewTextActive: { color: '#FFFFFF', fontFamily: Fonts.bodyBold },
   filters: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
-  positionFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 14 },
-  positionFilter: { minWidth: 51, alignItems: 'center', paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: '#EDF1EF', borderWidth: 1, borderColor: '#E0E7E2' },
-  positionFilterActive: { backgroundColor: '#173E32', borderColor: '#173E32' },
-  positionFilterText: { fontFamily: Fonts.bodySemi, color: '#43584C', fontSize: 12 },
-  positionFilterTextActive: { color: '#FFFFFF' },
   season: { backgroundColor: '#F0F2F3', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, color: Brand.ink, fontFamily: Fonts.bodyMedium, marginRight: 2 },
   filter: { backgroundColor: '#F0F2F3', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
   filterActive: { backgroundColor: '#9EF2C0' },
@@ -236,12 +255,19 @@ const styles = StyleSheet.create({
   clubCell: { flex: 1 },
   teamFormHeading: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Brand.greenText, marginBottom: 10 },
   teamFormHint: { fontFamily: Fonts.body, letterSpacing: 0, color: Brand.muted },
+  teamSearch: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 13, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, backgroundColor: '#FFFFFF', marginBottom: 16 },
+  teamSearchInput: { flex: 1, minWidth: 0, paddingVertical: 10, fontFamily: Fonts.body, color: Brand.ink, fontSize: 14 },
   smallCell: { width: 33, textAlign: 'right', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 11 },
   tableRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, borderBottomWidth: 1, borderColor: '#E7E9EA' },
   tableRowFavourite: { backgroundColor: '#FFF6DF', borderLeftWidth: 4, borderLeftColor: '#D4A338' },
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
   clubName: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
+  teamCard: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, backgroundColor: '#FFFFFF', marginBottom: 9, overflow: 'hidden', ...Shadow },
+  teamCardHeader: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
   teamRowInfo: { flex: 1, minWidth: 0 },
+  squadList: { paddingHorizontal: 12, paddingTop: 11, paddingBottom: 4, backgroundColor: '#F7FAF8', borderTopWidth: 1, borderColor: Brand.line },
+  squadHeading: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Brand.greenText, marginBottom: 9 },
+  noSquad: { fontFamily: Fonts.body, fontSize: 12, color: Brand.muted, marginBottom: 12 },
   formRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3, minHeight: 15 },
   formDot: { width: 14, height: 14, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
   formWin: { backgroundColor: '#DDF5E5' },
