@@ -16,6 +16,8 @@ import {
   Snapshot,
   Squad,
   SquadRequest,
+  TransferQuote,
+  TransferReceipt,
   TeamPoints,
 } from './types';
 
@@ -171,6 +173,42 @@ class ApiClient {
 
   saveSquad(payload: SquadRequest) {
     return this.request<Squad>('/fantasy/team/squad', { auth: true, method: 'PUT', body: JSON.stringify(payload) });
+  }
+
+  saveLineup(payload: SquadRequest, version?: number) {
+    const headers = version && version > 0 ? { 'If-Match': `"v${version}"` } : undefined;
+    return this.request<Squad>('/fantasy/team/lineup', {
+      auth: true,
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  previewTransfers(payload: { gameweekId: number; out: number[]; in: number[] }) {
+    return this.request<TransferQuote>('/fantasy/team/transfers/preview', {
+      auth: true,
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  confirmTransfers(payload: {
+    gameweekId: number;
+    out: number[];
+    in: number[];
+    squadVersion: number;
+    priceRevision: number;
+    quotedAtUtc: string;
+    saleProceeds: number;
+    purchaseCost: number;
+  }, idempotencyKey: string) {
+    return this.request<TransferReceipt>('/fantasy/team/transfers/confirm', {
+      auth: true,
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    });
   }
 
   getPoints(gameweek?: number) {

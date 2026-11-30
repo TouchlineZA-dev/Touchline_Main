@@ -70,7 +70,7 @@ export default function DashboardScreen() {
 
         <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Your fantasy team</Text></View>
         <View style={styles.actionsRow}>
-          <Action label={snapshot.data ? 'Pick team' : 'Build squad'} primary onPress={() => user ? router.push('/squad') : router.push('/modal')} />
+          <Action label={snapshot.data?.squad?.players?.length === 15 ? 'View squad' : 'Pick squad'} primary onPress={() => user ? router.push('/squad') : router.push('/modal')} />
           <Action label="Transfers" onPress={() => router.push('/squad')} />
           <Action label="Leagues" onPress={() => router.push('/leagues')} />
         </View>

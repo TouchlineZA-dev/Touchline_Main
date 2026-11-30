@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { api, ApiError } from '@/src/lib/api/client';
 import { useApi } from '@/src/lib/api/useApi';
-import { ApiFixture, ApiPlayer, Position, Snapshot, SquadPlayer } from '@/src/lib/api/types';
+import { ApiFixture, ApiPlayer, Position, Snapshot, SquadPlayer, TransferQuote } from '@/src/lib/api/types';
 import { useAuth } from '@/src/lib/auth/AuthContext';
 import { ScreenState } from '@/src/components/ScreenState';
 import { Jersey } from '@/src/components/Jersey';
@@ -75,10 +75,17 @@ export default function MySquadScreen() {
   const insets = useSafeAreaInsets();
   const { user, isLoading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('squad');
-  const [pitch, setPitch] = useState<{ players: SquadPlayer[]; budget: number; gameweek: number | null } | null>(null);
+  const [pitch, setPitch] = useState<{
+    players: SquadPlayer[];
+    budget: number;
+    gameweek: number | null;
+    gameweekId: number | null;
+    version: number;
+    canEdit: boolean;
+  } | null>(null);
 
   if (pitch) {
-    return <PickTeam players={pitch.players} budget={pitch.budget} gameweek={pitch.gameweek} onBack={() => setPitch(null)} />;
+    return <PickTeam {...pitch} onBack={() => setPitch(null)} />;
   }
 
   return (
@@ -112,7 +119,9 @@ export default function MySquadScreen() {
           key={user.id}
           tab={activeTab}
           onOpenMarket={() => setActiveTab('market')}
-          onPickTeam={(players, budget, gameweek) => setPitch({ players, budget, gameweek })}
+          onPickTeam={(players, budget, gameweek, gameweekId, version, canEdit) =>
+            setPitch({ players, budget, gameweek, gameweekId, version, canEdit })
+          }
         />
       )}
     </View>
@@ -154,7 +163,10 @@ function ManagerTabs({
 }: {
   tab: Exclude<Tab, 'market'>;
   onOpenMarket: () => void;
-  onPickTeam: (players: SquadPlayer[], budget: number, gameweek: number | null) => void;
+  onPickTeam: (
+    players: SquadPlayer[], budget: number, gameweek: number | null,
+    gameweekId: number | null, version: number, canEdit: boolean,
+  ) => void;
 }) {
   const { data, error, loading, reload } = useApi(loadManager, []);
 
@@ -208,6 +220,8 @@ function ManagerTabs({
   const latest = snapshot.latestPoints;
   const next = snapshot.team.nextGameweek;
   const squadPlayers = snapshot.squad?.players ?? [];
+  const hasSquad = squadPlayers.length === 15;
+  const canEdit = Boolean(next && next.changesOpen && !next.locked);
 
   return (
     <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false} refreshControl={refresh}>
@@ -263,9 +277,17 @@ function ManagerTabs({
             {snapshot.freeTransfersLeft != null ? ` · ${snapshot.freeTransfersLeft} free transfers` : ''}
           </Text>
         ) : null}
+        {next && !next.changesOpen ? <Text style={styles.deadlineText}>Squad changes open after the current gameweek’s matches finish.</Text> : null}
 
-        <TouchableOpacity style={styles.actionButton} onPress={() => onPickTeam(squadPlayers, snapshot.team.budgetRemaining + (snapshot.squad?.squadValue ?? 0), next?.number ?? null)}>
-          <Text style={styles.actionButtonText}>Pick Team</Text>
+        <TouchableOpacity style={styles.actionButton} onPress={() => onPickTeam(
+          squadPlayers,
+          snapshot.team.budgetRemaining + (snapshot.squad?.squadValue ?? 0),
+          next?.number ?? snapshot.squad?.gameweek.number ?? null,
+          next?.id ?? snapshot.squad?.gameweek.id ?? null,
+          snapshot.squad?.version ?? 0,
+          canEdit,
+        )}>
+          <Text style={styles.actionButtonText}>{hasSquad ? 'View Squad' : 'Pick Squad'}</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.actionButton} onPress={onOpenMarket}>
           <Text style={styles.actionButtonText}>Transfers</Text>
@@ -323,8 +345,14 @@ function CreateTeam({ onCreated }: { onCreated: () => void }) {
 
 type TargetSlot = { position: Position | null; starter: boolean; benchOrder: number | null; replacingId: number | null };
 
-function PickTeam({ players, budget, gameweek, onBack }: {
-  players: SquadPlayer[]; budget: number; gameweek: number | null; onBack: () => void;
+function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onBack }: {
+  players: SquadPlayer[];
+  budget: number;
+  gameweek: number | null;
+  gameweekId: number | null;
+  version: number;
+  canEdit: boolean;
+  onBack: () => void;
 }) {
   const insets = useSafeAreaInsets();
   const fixtures = useApi(() => api.getFixtures(), []);
@@ -340,6 +368,8 @@ function PickTeam({ players, budget, gameweek, onBack }: {
   const [search, setSearch] = useState('');
   const [feedback, setFeedback] = useState('');
   const [saving, setSaving] = useState(false);
+  const [transferQuote, setTransferQuote] = useState<TransferQuote | null>(null);
+  const hasExistingSquad = players.length === 15;
 
   const [def, mid, att] = formation.split('-').map(Number);
   const byPos = (pos: Position) => starters.filter((p) => p.position === pos);
@@ -361,6 +391,7 @@ function PickTeam({ players, budget, gameweek, onBack }: {
   ];
 
   const choosePlayer = (player: ApiPlayer) => {
+    if (!canEdit) return;
     if (!target) return;
     const remaining = draftPlayers.filter((picked) => picked.playerId !== target.replacingId);
     const positionCount = remaining.filter((picked) => picked.position === player.position).length;
@@ -387,16 +418,19 @@ function PickTeam({ players, budget, gameweek, onBack }: {
     const orderedBench = next.filter((p) => !p.isStarter).sort((a, b) => (a.benchOrder ?? 99) - (b.benchOrder ?? 99));
     next = next.filter((p) => p.isStarter).concat(orderedBench.map((p, index) => ({ ...p, benchOrder: index })));
     setDraftPlayers(next);
+    setTransferQuote(null);
     setTarget(null);
     setSearch('');
     setFeedback('');
   };
 
   const removeTargetPlayer = () => {
+    if (!canEdit) return;
     if (!target?.replacingId) return;
     const next = draftPlayers.filter((player) => player.playerId !== target.replacingId);
     let benchIndex = 0;
     setDraftPlayers(next.map((player) => player.isStarter ? player : { ...player, benchOrder: benchIndex++ }));
+    setTransferQuote(null);
     setTarget(null);
     setFeedback('');
   };
@@ -410,11 +444,16 @@ function PickTeam({ players, budget, gameweek, onBack }: {
       isCaptain: captainMode === 'captain' ? picked.playerId === player.playerId : picked.isCaptain,
       isViceCaptain: captainMode === 'vice' ? picked.playerId === player.playerId : picked.isViceCaptain,
     })));
+    setTransferQuote(null);
     setCaptainMode(null);
     setFeedback('');
   };
 
   const save = async () => {
+    if (!canEdit) {
+      setFeedback('This gameweek is locked. Squad changes reopen for the next gameweek before its first match.');
+      return;
+    }
     const counts = (position: Position) => draftPlayers.filter((player) => player.position === position).length;
     if (draftPlayers.length !== 15 || counts('GK') !== 2 || counts('DEF') !== 5 || counts('MID') !== 5 || counts('ATT') !== 3) {
       setFeedback('Complete the 15-player squad: 2 GK, 5 DEF, 5 MID and 3 FWD.'); return;
@@ -433,14 +472,64 @@ function PickTeam({ players, budget, gameweek, onBack }: {
     setSaving(true);
     setFeedback('');
     try {
-      await api.saveSquad({
+      const payload = {
         formation,
         starters: starters.map((player) => player.playerId),
         bench: bench.map((player) => player.playerId),
         captainId: selectedCaptain.playerId,
         viceCaptainId: selectedVice.playerId,
         gameweek,
-      });
+        gameweekId,
+      };
+
+      if (!hasExistingSquad) {
+        await api.saveSquad(payload);
+        onBack();
+        return;
+      }
+
+      const originalIds = new Set(players.map((player) => player.playerId));
+      const currentIds = new Set(draftPlayers.map((player) => player.playerId));
+      const out = players.filter((player) => !currentIds.has(player.playerId)).map((player) => player.playerId);
+      const incoming = draftPlayers.filter((player) => !originalIds.has(player.playerId)).map((player) => player.playerId);
+
+      if (out.length !== incoming.length) {
+        setFeedback('Each player leaving your squad needs one replacement.');
+        return;
+      }
+
+      if (out.length > 0) {
+        if (!gameweekId) {
+          setFeedback('There is no open gameweek for transfers.');
+          return;
+        }
+        if (!transferQuote) {
+          const quote = await api.previewTransfers({ gameweekId, out, in: incoming });
+          if (!quote.valid) {
+            setFeedback(quote.violations.join(' '));
+            return;
+          }
+          setTransferQuote(quote);
+          setFeedback(`Review the transfer: ${money(quote.bankAfter)} bank · ${quote.pointsHit} point hit. Tap Confirm Transfers to continue.`);
+          return;
+        }
+
+        const receipt = await api.confirmTransfers({
+          gameweekId: transferQuote.gameweekId,
+          out,
+          in: incoming,
+          squadVersion: transferQuote.squadVersion,
+          priceRevision: transferQuote.priceRevision,
+          quotedAtUtc: transferQuote.quotedAtUtc,
+          saleProceeds: transferQuote.saleProceeds,
+          purchaseCost: transferQuote.purchaseCost,
+        }, `touchline-${Date.now()}-${Math.random().toString(36).slice(2, 12)}`);
+        await api.saveLineup(payload, receipt.squad?.version ?? receipt.squadVersionAfter);
+        onBack();
+        return;
+      }
+
+      await api.saveLineup(payload, version);
       onBack();
     } catch (error) {
       setFeedback((error as Error).message || 'Your squad could not be saved. Try again.');
@@ -458,7 +547,7 @@ function PickTeam({ players, budget, gameweek, onBack }: {
         </TouchableOpacity>
         <View style={styles.squadProgress}><Text style={styles.progressCount}>{draftPlayers.length}/15</Text><Text style={styles.progressBank}>{`R${budgetLeft.toFixed(1)}m left`}</Text></View>
         <View style={{ zIndex: 10 }}>
-          <TouchableOpacity style={styles.formationSelect} onPress={() => setMenuOpen((o) => !o)}>
+          <TouchableOpacity style={[styles.formationSelect, !canEdit && styles.disabledButton]} disabled={!canEdit} onPress={() => setMenuOpen((o) => !o)}>
             <Text style={styles.formationText}>{menuOpen ? 'Formations' : formation}</Text>
             <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={14} color={Brand.ink} />
           </TouchableOpacity>
@@ -472,7 +561,7 @@ function PickTeam({ players, budget, gameweek, onBack }: {
                     setMenuOpen(false);
                     return;
                   }
-                  setFormation(f); setMenuOpen(false); setFeedback('');
+                  setFormation(f); setTransferQuote(null); setMenuOpen(false); setFeedback('');
                 }}>
                   <Text style={[styles.formationMenuItem, f === formation && { fontFamily: Fonts.bodyBold }]}>{f}</Text>
                 </TouchableOpacity>
@@ -512,6 +601,7 @@ function PickTeam({ players, budget, gameweek, onBack }: {
                   <PlayerSlot key={i} player={inPos[i]} opponent={nextOpponent(inPos[i], fixtures.data?.fixtures ?? [])} captainMode={captainMode} onPress={() => {
                     const player = inPos[i];
                     if (player && captainMode) { assignCaptain(player); return; }
+                    if (!canEdit) { setFeedback('This gameweek is locked. Changes reopen for the next gameweek before its first match.'); return; }
                     setTarget({ position: pos, starter: true, benchOrder: null, replacingId: player?.playerId ?? null });
                     setFeedback('');
                   }} />
@@ -529,6 +619,7 @@ function PickTeam({ players, budget, gameweek, onBack }: {
           <PlayerSlot key={i} player={bench[i]} opponent={nextOpponent(bench[i], fixtures.data?.fixtures ?? [])} captainMode={captainMode} onPress={() => {
             const player = bench[i];
             if (player && captainMode) { assignCaptain(player); return; }
+            if (!canEdit) { setFeedback('This gameweek is locked. Changes reopen for the next gameweek before its first match.'); return; }
             setTarget({ position: null, starter: false, benchOrder: i, replacingId: player?.playerId ?? null });
             setFeedback('');
           }} />
@@ -537,13 +628,15 @@ function PickTeam({ players, budget, gameweek, onBack }: {
 
       <View style={styles.builderFooter}>
         <View style={styles.captainActions}>
-          <TouchableOpacity style={[styles.roleButton, captainMode === 'captain' && styles.roleButtonActive]} onPress={() => setCaptainMode(captainMode === 'captain' ? null : 'captain')}><Text style={styles.roleButtonText}>Set captain</Text></TouchableOpacity>
-          <TouchableOpacity style={[styles.roleButton, captainMode === 'vice' && styles.roleButtonActive]} onPress={() => setCaptainMode(captainMode === 'vice' ? null : 'vice')}><Text style={styles.roleButtonText}>Set vice</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.roleButton, captainMode === 'captain' && styles.roleButtonActive, !canEdit && styles.disabledButton]} disabled={!canEdit} onPress={() => setCaptainMode(captainMode === 'captain' ? null : 'captain')}><Text style={styles.roleButtonText}>Set captain</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.roleButton, captainMode === 'vice' && styles.roleButtonActive, !canEdit && styles.disabledButton]} disabled={!canEdit} onPress={() => setCaptainMode(captainMode === 'vice' ? null : 'vice')}><Text style={styles.roleButtonText}>Set vice</Text></TouchableOpacity>
         </View>
-        <TouchableOpacity style={[styles.saveButton, saving && styles.disabledButton]} onPress={save} disabled={saving}>
-          {saving ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.saveButtonText}>Save squad</Text><Ionicons name="checkmark-circle" size={19} color="#FFFFFF" /></>}
+        <TouchableOpacity style={[styles.saveButton, (saving || !canEdit) && styles.disabledButton]} onPress={save} disabled={saving || !canEdit}>
+          {saving ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.saveButtonText}>{hasExistingSquad ? (transferQuote ? 'Confirm Transfers' : 'Save Changes') : 'Save Squad'}</Text><Ionicons name="checkmark-circle" size={19} color="#FFFFFF" /></>}
         </TouchableOpacity>
-        {feedback ? <Text style={styles.builderFeedback}>{feedback}</Text> : <Text style={styles.pitchHint}>Tap an empty shirt to pick a player. Tap a shirt to replace them.</Text>}
+        {gameweekId && gameweek != null ? <Text style={styles.pitchHint}>Gameweek {gameweek} · Changes lock at the deadline before its first match.</Text> : null}
+        {!canEdit ? <Text style={styles.builderFeedback}>Changes open after the previous gameweek’s matches are finished.</Text> : null}
+        {feedback ? <Text style={styles.builderFeedback}>{feedback}</Text> : <Text style={styles.pitchHint}>{hasExistingSquad ? 'Tap a shirt to request a transfer. Changes are saved to this gameweek.' : 'Tap an empty shirt to pick a player and build your squad.'}</Text>}
       </View>
 
       <Modal visible={!!target} transparent animationType="slide" onRequestClose={() => setTarget(null)}>

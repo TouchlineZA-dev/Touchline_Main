@@ -79,6 +79,7 @@ export interface GameweekRef {
   endDate: string;
   deadline: string | null;
   locked: boolean;
+  changesOpen: boolean;
 }
 
 export interface FantasyTeam {
@@ -181,6 +182,36 @@ export interface SquadRequest {
   captainId: number | null;
   viceCaptainId: number | null;
   gameweek?: number | null;
+  gameweekId?: number | null;
+}
+
+export interface TransferQuote {
+  gameweekId: number;
+  gameweekNumber: number;
+  deadline: string | null;
+  squadVersion: number;
+  priceRevision: number;
+  quotedAtUtc: string;
+  expiresAtUtc: string;
+  out: Array<{ playerId: number; name: string; price: number }>;
+  in: Array<{ playerId: number; name: string; price: number }>;
+  saleProceeds: number;
+  purchaseCost: number;
+  bankBefore: number;
+  bankAfter: number;
+  freeTransfersBefore: number | null;
+  freeTransfersAfter: number | null;
+  pointsHit: number;
+  gameweekPointsHit: number;
+  valid: boolean;
+  violations: string[];
+  serverTimeUtc: string;
+}
+
+export interface TransferReceipt {
+  gameweekId: number;
+  squadVersionAfter: number;
+  squad?: Squad | null;
 }
 
 // ---- News service (touchline-news-api) -------------------------------------------------------
