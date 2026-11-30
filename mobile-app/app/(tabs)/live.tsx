@@ -1,37 +1,19 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, RefreshControl, PanResponder, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
 import { api } from '@/src/lib/api/client';
 import { useApi } from '@/src/lib/api/useApi';
-import { ApiFixture } from '@/src/lib/api/types';
+import { ApiFixture, Gameweek } from '@/src/lib/api/types';
 import { ScreenState } from '@/src/components/ScreenState';
 import { Crest } from '@/src/components/Common';
 import { buildTeamLookup, dayKey, formatDayHeader, formatKickoffTime, TeamLookup } from '@/src/lib/football';
 import { Brand, Fonts, Shadow } from '@/src/theme/design';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-const PAST_DAYS = 3;
-const AHEAD_DAYS = 14;
-
 interface GroupedFixtures {
   key: string;
   dateHeader: string;
   fixtures: ApiFixture[];
-}
-
-/** Live games, the last few days of results and the next two weeks; falls back to the next 10 fixtures. */
-function selectFixtures(all: ApiFixture[]): ApiFixture[] {
-  const now = Date.now();
-  const dated = all
-    .filter((f) => f.kickoffUtc)
-    .sort((a, b) => Date.parse(a.kickoffUtc!) - Date.parse(b.kickoffUtc!));
-
-  const inWindow = dated.filter((f) => {
-    const t = Date.parse(f.kickoffUtc!);
-    return f.status === 'Live' || (t >= now - PAST_DAYS * DAY_MS && t <= now + AHEAD_DAYS * DAY_MS);
-  });
-  if (inWindow.length > 0) return inWindow;
-  return dated.filter((f) => Date.parse(f.kickoffUtc!) >= now).slice(0, 10);
 }
 
 function groupByDay(fixtures: ApiFixture[]): GroupedFixtures[] {
@@ -54,15 +36,59 @@ function statusLabel(f: ApiFixture): string {
 }
 
 async function loadFixtures() {
-  const [{ fixtures }, { teams }] = await Promise.all([api.getFixtures(), api.getTeams()]);
-  return { groups: groupByDay(selectFixtures(fixtures)), teams: buildTeamLookup(teams) };
+  const [{ fixtures }, { teams }, { gameweeks }] = await Promise.all([
+    api.getFixtures(), api.getTeams(), api.getGameweeks(),
+  ]);
+  const datedFixtures = fixtures.filter((fixture) => fixture.kickoffUtc);
+  const weeks = gameweeks
+    .map((week) => ({
+      ...week,
+      fixtures: datedFixtures.filter((fixture) => {
+        const day = dayKey(fixture.kickoffUtc!);
+        return day >= week.startDate && day <= week.endDate;
+      }),
+    }))
+    .filter((week) => week.fixtures.length > 0)
+    .sort((a, b) => (a.number ?? Number.MAX_SAFE_INTEGER) - (b.number ?? Number.MAX_SAFE_INTEGER));
+  return { weeks, teams: buildTeamLookup(teams) };
+}
+
+function defaultWeekIndex(weeks: Array<Gameweek & { fixtures: ApiFixture[] }>) {
+  if (weeks.length === 0) return 0;
+  const today = dayKey(new Date().toISOString());
+  const byDate = weeks.findIndex((week) => today >= week.startDate && today <= week.endDate);
+  if (byDate >= 0) return byDate;
+  const active = weeks.findIndex((week) => week.isActive);
+  if (active >= 0) return active;
+  const previous = weeks.reduce((last, week, index) => week.endDate < today ? index : last, -1);
+  return previous >= 0 ? previous : 0;
+}
+
+function weekDateRange(week: Gameweek) {
+  const start = new Date(`${week.startDate}T12:00:00+02:00`);
+  const end = new Date(`${week.endDate}T12:00:00+02:00`);
+  const dateOptions: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', timeZone: 'Africa/Johannesburg' };
+  return `${start.toLocaleDateString('en-ZA', dateOptions)} – ${end.toLocaleDateString('en-ZA', dateOptions)}`;
 }
 
 const crestUrl = (teams: TeamLookup, id: number | null) => (id != null ? teams.get(id)?.crestUrl ?? null : null);
 
 export default function LiveGamesScreen() {
   const { data, error, loading, reload } = useApi(loadFixtures, []);
-  const groups = data?.groups ?? [];
+  const weeks = data?.weeks ?? [];
+  const [requestedIndex, setRequestedIndex] = useState<number | null>(null);
+  const selectedIndex = requestedIndex == null
+    ? defaultWeekIndex(weeks)
+    : Math.max(0, Math.min(requestedIndex, weeks.length - 1));
+  const selectedWeek = weeks[selectedIndex];
+  const groups = useMemo(() => groupByDay(selectedWeek?.fixtures ?? []), [selectedWeek]);
+  const panResponder = useMemo(() => PanResponder.create({
+    onMoveShouldSetPanResponder: (_event, gesture) => Math.abs(gesture.dx) > 18 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.2,
+    onPanResponderRelease: (_event, gesture) => {
+      if (gesture.dx > 50 && selectedIndex > 0) setRequestedIndex(selectedIndex - 1);
+      else if (gesture.dx < -50 && selectedIndex < weeks.length - 1) setRequestedIndex(selectedIndex + 1);
+    },
+  }), [selectedIndex, weeks.length]);
 
   return (
     <View style={styles.container}>
@@ -78,22 +104,49 @@ export default function LiveGamesScreen() {
           <ScreenState type="loading" light message="Loading fixtures..." />
         ) : error ? (
           <ScreenState type="error" light message={error.message} onRetry={reload} />
-        ) : groups.length === 0 ? (
-          <ScreenState type="empty" light message="No upcoming fixtures scheduled." onRetry={reload} retryLabel="Refresh" />
+        ) : weeks.length === 0 ? (
+          <ScreenState type="empty" light message="No matchweeks or fixtures are available yet." onRetry={reload} retryLabel="Refresh" />
         ) : (
-          groups.map((group) => (
+          <>
+          <View style={styles.weekNavigator} {...panResponder.panHandlers}>
+            <TouchableOpacity
+              accessibilityLabel="Previous matchweek"
+              disabled={selectedIndex === 0}
+              style={[styles.weekArrow, selectedIndex === 0 && styles.weekArrowDisabled]}
+              onPress={() => setRequestedIndex(selectedIndex - 1)}
+            >
+              <Ionicons name="chevron-back" size={20} color={selectedIndex === 0 ? '#A7B4AD' : Brand.greenText} />
+            </TouchableOpacity>
+            <View style={styles.weekHeading}>
+              <Text style={styles.weekEyebrow}>MATCHWEEK {selectedWeek.number ?? selectedIndex + 1}</Text>
+              <Text style={styles.weekTitle}>{selectedWeek.name}</Text>
+              <Text style={styles.weekDates}>{weekDateRange(selectedWeek)}</Text>
+              <Text style={styles.weekCount}>{selectedWeek.fixtures.length} {selectedWeek.fixtures.length === 1 ? 'match' : 'matches'}</Text>
+              <Text style={styles.swipeHint}>Swipe left for newer · right for older</Text>
+            </View>
+            <TouchableOpacity
+              accessibilityLabel="Next matchweek"
+              disabled={selectedIndex >= weeks.length - 1}
+              style={[styles.weekArrow, selectedIndex >= weeks.length - 1 && styles.weekArrowDisabled]}
+              onPress={() => setRequestedIndex(selectedIndex + 1)}
+            >
+              <Ionicons name="chevron-forward" size={20} color={selectedIndex >= weeks.length - 1 ? '#A7B4AD' : Brand.greenText} />
+            </TouchableOpacity>
+          </View>
+          {groups.map((group) => (
             <View key={group.key} style={styles.dayGroup}>
               <View style={styles.datePill}>
                 <Text style={styles.datePillText}>{group.dateHeader}</Text>
               </View>
 
               {group.fixtures.map((match) => {
-                const started = match.status === 'Live' || match.status === 'Finished';
+                const hasScore = (match.status === 'Live' || match.status === 'Finished')
+                  && match.homeScore != null && match.awayScore != null;
                 return (
                   <View key={match.id} style={styles.matchCard}>
                     <View style={styles.teamCol}>
                       <Text style={styles.teamNameText} numberOfLines={2}>{match.homeTeam}</Text>
-                      <Text style={styles.scoreText}>{started ? match.homeScore ?? 0 : 0}</Text>
+                      <Text style={styles.scoreText}>{hasScore ? match.homeScore : '–'}</Text>
                     </View>
 
                     <View style={styles.crestCol}>
@@ -111,13 +164,14 @@ export default function LiveGamesScreen() {
 
                     <View style={styles.teamCol}>
                       <Text style={styles.teamNameText} numberOfLines={2}>{match.awayTeam}</Text>
-                      <Text style={styles.scoreText}>{started ? match.awayScore ?? 0 : 0}</Text>
+                      <Text style={styles.scoreText}>{hasScore ? match.awayScore : '–'}</Text>
                     </View>
                   </View>
                 );
               })}
             </View>
-          ))
+          ))}
+          </>
         )}
       </ScrollView>
     </View>
@@ -139,6 +193,66 @@ const styles = StyleSheet.create({
     fontSize: 32,
     color: Brand.ink,
     marginBottom: 16,
+  },
+  weekNavigator: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F2F8F4',
+    borderColor: '#B7DDC6',
+    borderWidth: 1,
+    borderRadius: 20,
+    padding: 10,
+    marginBottom: 20,
+    ...Shadow,
+  },
+  weekArrow: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: '#D6E6DC',
+  },
+  weekArrowDisabled: {
+    opacity: 0.55,
+  },
+  weekHeading: {
+    flex: 1,
+    alignItems: 'center',
+    paddingHorizontal: 8,
+  },
+  weekEyebrow: {
+    fontFamily: Fonts.bodyBold,
+    fontSize: 11,
+    letterSpacing: 2,
+    color: Brand.greenText,
+  },
+  weekTitle: {
+    fontFamily: Fonts.headingBold,
+    fontSize: 20,
+    color: Brand.ink,
+    textAlign: 'center',
+    marginTop: 3,
+  },
+  weekDates: {
+    fontFamily: Fonts.body,
+    fontSize: 13,
+    color: Brand.inkSoft,
+    marginTop: 2,
+  },
+  weekCount: {
+    fontFamily: Fonts.bodyMedium,
+    fontSize: 12,
+    color: Brand.greenText,
+    marginTop: 5,
+  },
+  swipeHint: {
+    fontFamily: Fonts.body,
+    fontSize: 10,
+    color: Brand.muted,
+    marginTop: 5,
   },
   dayGroup: {
     marginBottom: 4,

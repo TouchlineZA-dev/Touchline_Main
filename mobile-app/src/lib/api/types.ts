@@ -57,6 +57,8 @@ export interface Gameweek {
   isActive: boolean;
   seasonId: number | null;
   readyToScore: boolean;
+  number: number | null;
+  deadline: string | null;
 }
 
 export interface Me {
