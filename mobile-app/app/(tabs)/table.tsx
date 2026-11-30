@@ -130,10 +130,7 @@ export default function TableScreen() {
               <View key={row.teamId ?? row.team} style={[styles.tableRow, row.teamId != null && row.teamId === profile.data?.favouriteClubId && styles.tableRowFavourite]}>
                 <Text style={styles.position}>{row.position}</Text>
                 <Crest name={row.team} url={row.crestUrl} size={24} />
-                <View style={styles.clubInfo}>
-                  <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
-                  <TeamForm form={row.teamId == null ? [] : formByTeam.get(row.teamId) ?? []} />
-                </View>
+                <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
                 {row.teamId != null && row.teamId === profile.data?.favouriteClubId ? <Ionicons name="star" size={14} color="#C59425" /> : null}
                 <Text style={styles.smallCell}>{row.played}</Text>
                 <Text style={styles.smallCell}>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</Text>
@@ -142,7 +139,12 @@ export default function TableScreen() {
             ))}
           </View>
         ) : section === 'Teams' ? (
-          teams.length ? teams.map((team: ApiTeam) => <TeamRow key={team.id} name={team.name} crest={team.crestUrl} />) : <ScreenState type="empty" light message="No teams are available." />
+          teams.length ? (
+            <>
+              <Text style={styles.teamFormHeading}>SEASON FORM <Text style={styles.teamFormHint}>· last 5 matches</Text></Text>
+              {teams.map((team: ApiTeam) => <TeamRow key={team.id} team={team} form={formByTeam.get(team.id) ?? []} />)}
+            </>
+          ) : <ScreenState type="empty" light message="No teams are available." />
         ) : playerView === 'Player List' ? (
           filteredPlayers.length ? filteredPlayers.map((player: ApiPlayer) => <PlayerRow key={player.id} player={player} />) : <ScreenState type="empty" light message="No signed players are available for this position." />
         ) : playerView === 'Man of the Match' ? (
@@ -168,14 +170,23 @@ export default function TableScreen() {
               )) : <ScreenState type="empty" light message={`No ${playerView === 'Goals' ? 'goalscorers' : 'assists'} are recorded for this season yet.`} />}
           </>
         )}
-        <Text style={styles.footnote}>Data from the Touchline football database. Standings and player rankings use completed matches. Form shows each club’s last five results.</Text>
+        <Text style={styles.footnote}>Data from the Touchline football database. Standings and player rankings use completed matches. Season form is shown under Teams.</Text>
       </ScrollView>
     </View>
   );
 }
 
-function TeamRow({ name, crest }: { name: string; crest: string | null }) {
-  return <View style={styles.listRow}><Crest name={name} url={crest} size={28} /><Text style={styles.listName}>{name}</Text><Ionicons name="chevron-forward" size={18} color={Brand.muted} /></View>;
+function TeamRow({ team, form }: { team: ApiTeam; form: Array<'W' | 'D' | 'L'> }) {
+  return (
+    <View style={styles.listRow}>
+      <Crest name={team.name} url={team.crestUrl} size={28} />
+      <View style={styles.teamRowInfo}>
+        <Text style={styles.listName} numberOfLines={1}>{team.name}</Text>
+        <TeamForm form={form} />
+      </View>
+      <Ionicons name="chevron-forward" size={18} color={Brand.muted} />
+    </View>
+  );
 }
 
 function TeamForm({ form }: { form: Array<'W' | 'D' | 'L'> }) {
@@ -223,12 +234,14 @@ const styles = StyleSheet.create({
   tableHead: { minHeight: 46, backgroundColor: '#F5F6F7', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: 1, borderColor: Brand.line },
   headText: { fontFamily: Fonts.bodySemi, color: Brand.inkSoft, fontSize: 12 },
   clubCell: { flex: 1 },
+  teamFormHeading: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Brand.greenText, marginBottom: 10 },
+  teamFormHint: { fontFamily: Fonts.body, letterSpacing: 0, color: Brand.muted },
   smallCell: { width: 33, textAlign: 'right', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 11 },
   tableRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, borderBottomWidth: 1, borderColor: '#E7E9EA' },
   tableRowFavourite: { backgroundColor: '#FFF6DF', borderLeftWidth: 4, borderLeftColor: '#D4A338' },
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
-  clubInfo: { flex: 1, minWidth: 76 },
   clubName: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
+  teamRowInfo: { flex: 1, minWidth: 0 },
   formRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3, minHeight: 15 },
   formDot: { width: 14, height: 14, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
   formWin: { backgroundColor: '#DDF5E5' },
