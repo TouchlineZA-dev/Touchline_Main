@@ -119,6 +119,27 @@ class ApiClient {
     return this.request<{ articles: ApiArticle[] }>(`/news?${params}`, { baseUrl: AppConfig.newsApiBaseUrl });
   }
 
+  getClubNews(clubId: number) {
+    const params = new URLSearchParams({ clubId: String(clubId), page: '1', pageSize: '20' });
+    return this.request<{ articles: Array<{
+      id: string; title: string; summary: string; source: { name: string }; url: string;
+      publishedAtUtc: string | null; imageUrl: string | null; categories: string[];
+      clubs: Array<{ id: number; name: string }>;
+    }> }>(`/news?${params}`).then(({ articles }) => ({
+      articles: articles.map((article) => ({
+        id: article.id,
+        title: article.title,
+        summary: article.summary,
+        source: article.source?.name ?? 'Touchline',
+        publishedAt: article.publishedAtUtc ?? '',
+        url: article.url,
+        imageUrl: article.imageUrl,
+        category: article.categories?.[0] ?? 'PSL',
+        teams: article.clubs?.map((club) => club.name) ?? [],
+      })),
+    }));
+  }
+
   getNewsCategories() {
     return this.request<{ categories: NewsCategory[] }>('/categories', { baseUrl: AppConfig.newsApiBaseUrl });
   }
@@ -126,6 +147,10 @@ class ApiClient {
   // --- Authenticated endpoints ---
   getMe() {
     return this.request<Me>('/me', { auth: true });
+  }
+
+  updateMe(payload: { favouriteClubId: number }) {
+    return this.request<Me>('/me', { auth: true, method: 'PATCH', body: JSON.stringify(payload) });
   }
 
   getFantasyTeam() {

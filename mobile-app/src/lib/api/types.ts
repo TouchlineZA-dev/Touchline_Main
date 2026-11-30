@@ -62,8 +62,11 @@ export interface Gameweek {
 export interface Me {
   id: number;
   username: string | null;
-  email: string;
+  email: string | null;
   authUserId: string;
+  onboarding?: { needsUsername: boolean; needsTeam: boolean; needsSquad: boolean; step: string };
+  favouriteClubId: number | null;
+  suspended: boolean;
 }
 
 // ---- Fantasy ---------------------------------------------------------------------------------

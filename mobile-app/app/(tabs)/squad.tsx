@@ -8,13 +8,15 @@ import {
   TextInput,
   ActivityIndicator,
   RefreshControl,
+  Modal,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { api, ApiError } from '@/src/lib/api/client';
 import { useApi } from '@/src/lib/api/useApi';
-import { Position, Snapshot, SquadPlayer } from '@/src/lib/api/types';
+import { ApiFixture, ApiPlayer, Position, Snapshot, SquadPlayer } from '@/src/lib/api/types';
 import { useAuth } from '@/src/lib/auth/AuthContext';
 import { ScreenState } from '@/src/components/ScreenState';
 import { Jersey } from '@/src/components/Jersey';
@@ -38,7 +40,7 @@ interface ManagerData {
 
 async function loadManager(): Promise<ManagerData> {
   const me = await api.getMe();
-  const displayName = me.username || me.email.split('@')[0];
+  const displayName = me.username || me.email?.split('@')[0] || 'Manager';
 
   let snapshot: Snapshot;
   try {
@@ -73,10 +75,10 @@ export default function MySquadScreen() {
   const insets = useSafeAreaInsets();
   const { user, isLoading: authLoading } = useAuth();
   const [activeTab, setActiveTab] = useState<Tab>('squad');
-  const [pitchSquad, setPitchSquad] = useState<SquadPlayer[] | null>(null);
+  const [pitch, setPitch] = useState<{ players: SquadPlayer[]; budget: number; gameweek: number | null } | null>(null);
 
-  if (pitchSquad) {
-    return <PickTeam players={pitchSquad} onBack={() => setPitchSquad(null)} />;
+  if (pitch) {
+    return <PickTeam players={pitch.players} budget={pitch.budget} gameweek={pitch.gameweek} onBack={() => setPitch(null)} />;
   }
 
   return (
@@ -110,7 +112,7 @@ export default function MySquadScreen() {
           key={user.id}
           tab={activeTab}
           onOpenMarket={() => setActiveTab('market')}
-          onPickTeam={(players) => setPitchSquad(players)}
+          onPickTeam={(players, budget, gameweek) => setPitch({ players, budget, gameweek })}
         />
       )}
     </View>
@@ -122,12 +124,12 @@ function SignedOut() {
     <ScrollView contentContainerStyle={styles.scrollContent}>
       <Text style={styles.welcomeTitle}>Welcome, New Manager!</Text>
       <Text style={styles.welcomeSubtitle}>Ready to build your dream PSL squad?</Text>
-      <View style={styles.managerCard}>
+      <LinearGradient colors={['#16884B', '#105A36']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.managerCard}>
         <Text style={styles.gwTitle}>Sign in to manage your squad</Text>
         <TouchableOpacity style={styles.actionButton} onPress={() => router.push('/modal')}>
           <Text style={styles.actionButtonText}>Login</Text>
         </TouchableOpacity>
-      </View>
+      </LinearGradient>
       <QuickNav />
     </ScrollView>
   );
@@ -152,7 +154,7 @@ function ManagerTabs({
 }: {
   tab: Exclude<Tab, 'market'>;
   onOpenMarket: () => void;
-  onPickTeam: (players: SquadPlayer[]) => void;
+  onPickTeam: (players: SquadPlayer[], budget: number, gameweek: number | null) => void;
 }) {
   const { data, error, loading, reload } = useApi(loadManager, []);
 
@@ -212,9 +214,9 @@ function ManagerTabs({
       <Text style={styles.welcomeTitle}>My team</Text>
       <Text style={styles.welcomeSubtitle}>{snapshot.team.name} · {next ? next.name : 'No upcoming gameweek'}</Text>
 
-      <View style={[styles.managerCard, styles.dashboardCard]}>
+        <LinearGradient colors={['#123B33', '#16834B']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={[styles.managerCard, styles.dashboardCard]}>
         <View style={styles.teamHeaderRow}>
-          <Ionicons name="trophy-outline" size={22} color="#FFFFFF" />
+          <Ionicons name="trophy-outline" size={22} color="#F3C55B" />
           <Text style={styles.teamNameText} numberOfLines={1}>{snapshot.team.name}</Text>
           <Ionicons name="pencil" size={16} color="#FFFFFF" />
         </View>
@@ -262,13 +264,13 @@ function ManagerTabs({
           </Text>
         ) : null}
 
-        <TouchableOpacity style={styles.actionButton} onPress={() => onPickTeam(squadPlayers)}>
+        <TouchableOpacity style={styles.actionButton} onPress={() => onPickTeam(squadPlayers, snapshot.team.budgetRemaining + (snapshot.squad?.squadValue ?? 0), next?.number ?? null)}>
           <Text style={styles.actionButtonText}>Pick Team</Text>
         </TouchableOpacity>
         <TouchableOpacity style={styles.actionButton} onPress={onOpenMarket}>
           <Text style={styles.actionButtonText}>Transfers</Text>
         </TouchableOpacity>
-      </View>
+      </LinearGradient>
 
       <QuickNav />
     </ScrollView>
@@ -295,7 +297,7 @@ function CreateTeam({ onCreated }: { onCreated: () => void }) {
   };
 
   return (
-    <View style={styles.managerCard}>
+    <LinearGradient colors={['#16884B', '#105A36']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.managerCard}>
       <View style={styles.teamHeaderRow}>
         <Ionicons name="trophy-outline" size={22} color="#FFFFFF" />
         <Text style={styles.teamNameText}>Create your team</Text>
@@ -313,28 +315,139 @@ function CreateTeam({ onCreated }: { onCreated: () => void }) {
       <TouchableOpacity style={styles.actionButton} onPress={submit} disabled={saving || !name.trim()}>
         {saving ? <ActivityIndicator color="#FFFFFF" /> : <Text style={styles.actionButtonText}>Create Team</Text>}
       </TouchableOpacity>
-    </View>
+    </LinearGradient>
   );
 }
 
 // ---- Pick Team (pitch view) ----------------------------------------------------------------
 
-function PickTeam({ players, onBack }: { players: SquadPlayer[]; onBack: () => void }) {
+type TargetSlot = { position: Position | null; starter: boolean; benchOrder: number | null; replacingId: number | null };
+
+function PickTeam({ players, budget, gameweek, onBack }: {
+  players: SquadPlayer[]; budget: number; gameweek: number | null; onBack: () => void;
+}) {
   const insets = useSafeAreaInsets();
-  const starters = players.filter((p) => p.isStarter);
-  const bench = players.filter((p) => !p.isStarter).sort((a, b) => (a.benchOrder ?? 99) - (b.benchOrder ?? 99));
+  const fixtures = useApi(() => api.getFixtures(), []);
+  const playerPool = useApi(() => api.getPlayers().then((result) => result.players.filter((player) => player.teamId != null && player.team)), []);
+  const [draftPlayers, setDraftPlayers] = useState(players);
+  const starters = draftPlayers.filter((p) => p.isStarter);
+  const bench = draftPlayers.filter((p) => !p.isStarter).sort((a, b) => (a.benchOrder ?? 99) - (b.benchOrder ?? 99));
   const initial = FORMATIONS.find((f) => f === inferFormation(starters)) ?? FORMATIONS[0];
   const [formation, setFormation] = useState(initial);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [target, setTarget] = useState<TargetSlot | null>(null);
+  const [captainMode, setCaptainMode] = useState<'captain' | 'vice' | null>(null);
+  const [search, setSearch] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const [def, mid, att] = formation.split('-').map(Number);
   const byPos = (pos: Position) => starters.filter((p) => p.position === pos);
+  const rosterCost = draftPlayers.reduce((total, player) => total + player.price, 0);
+  const budgetLeft = Math.max(0, budget - rosterCost);
+  const selectedCaptain = draftPlayers.find((player) => player.isCaptain);
+  const selectedVice = draftPlayers.find((player) => player.isViceCaptain);
+  const filteredPool = (playerPool.data ?? []).filter((player) => {
+    if (target?.position && player.position !== target.position) return false;
+    if (draftPlayers.some((chosen) => chosen.playerId === player.id)) return false;
+    const query = search.trim().toLowerCase();
+    return !query || player.name.toLowerCase().includes(query) || (player.team ?? '').toLowerCase().includes(query);
+  });
   const rows: { pos: Position; count: number }[] = [
     { pos: 'GK', count: 1 },
     { pos: 'DEF', count: def },
     { pos: 'MID', count: mid },
     { pos: 'ATT', count: att },
   ];
+
+  const choosePlayer = (player: ApiPlayer) => {
+    if (!target) return;
+    const remaining = draftPlayers.filter((picked) => picked.playerId !== target.replacingId);
+    const positionCount = remaining.filter((picked) => picked.position === player.position).length;
+    const positionLimit: Record<Position, number> = { GK: 2, DEF: 5, MID: 5, ATT: 3, Unknown: 0 };
+    if (positionCount >= positionLimit[player.position]) { setFeedback(`Your squad already has the maximum number of ${player.position} players.`); return; }
+    if (player.teamId != null && remaining.filter((picked) => picked.clubId === player.teamId).length >= 3) { setFeedback(`You can only choose three players from ${player.team}.`); return; }
+    if (remaining.reduce((total, picked) => total + picked.price, 0) + player.price > budget) { setFeedback('That player would take your squad over budget.'); return; }
+
+    const picked: SquadPlayer = {
+      playerId: player.id,
+      name: player.name,
+      position: player.position,
+      clubId: player.teamId,
+      club: player.team,
+      price: player.price,
+      purchasePrice: null,
+      isStarter: target.starter,
+      benchOrder: target.starter ? null : target.benchOrder,
+      isCaptain: false,
+      isViceCaptain: false,
+      noClubYet: false,
+    };
+    let next = [...remaining, picked];
+    const orderedBench = next.filter((p) => !p.isStarter).sort((a, b) => (a.benchOrder ?? 99) - (b.benchOrder ?? 99));
+    next = next.filter((p) => p.isStarter).concat(orderedBench.map((p, index) => ({ ...p, benchOrder: index })));
+    setDraftPlayers(next);
+    setTarget(null);
+    setSearch('');
+    setFeedback('');
+  };
+
+  const removeTargetPlayer = () => {
+    if (!target?.replacingId) return;
+    const next = draftPlayers.filter((player) => player.playerId !== target.replacingId);
+    let benchIndex = 0;
+    setDraftPlayers(next.map((player) => player.isStarter ? player : { ...player, benchOrder: benchIndex++ }));
+    setTarget(null);
+    setFeedback('');
+  };
+
+  const assignCaptain = (player: SquadPlayer) => {
+    if (captainMode && !player.isStarter) { setFeedback('Captain and vice-captain must be in your starting XI.'); return; }
+    if (captainMode === 'captain' && selectedVice?.playerId === player.playerId) { setFeedback('Choose a different player from your vice-captain.'); return; }
+    if (captainMode === 'vice' && selectedCaptain?.playerId === player.playerId) { setFeedback('Choose a different player from your captain.'); return; }
+    setDraftPlayers((current) => current.map((picked) => ({
+      ...picked,
+      isCaptain: captainMode === 'captain' ? picked.playerId === player.playerId : picked.isCaptain,
+      isViceCaptain: captainMode === 'vice' ? picked.playerId === player.playerId : picked.isViceCaptain,
+    })));
+    setCaptainMode(null);
+    setFeedback('');
+  };
+
+  const save = async () => {
+    const counts = (position: Position) => draftPlayers.filter((player) => player.position === position).length;
+    if (draftPlayers.length !== 15 || counts('GK') !== 2 || counts('DEF') !== 5 || counts('MID') !== 5 || counts('ATT') !== 3) {
+      setFeedback('Complete the 15-player squad: 2 GK, 5 DEF, 5 MID and 3 FWD.'); return;
+    }
+    if (starters.length !== 11 || bench.length !== 4 || !selectedCaptain || !selectedVice) {
+      setFeedback('Set an 11-player starting team, order your 4-player bench, and choose captain and vice-captain.'); return;
+    }
+    const [formationDef, formationMid, formationAtt] = formation.split('-').map(Number);
+    if (counts('GK') !== 2 || byPos('GK').length !== 1 || byPos('DEF').length !== formationDef || byPos('MID').length !== formationMid || byPos('ATT').length !== formationAtt || bench.filter((player) => player.position === 'GK').length !== 1) {
+      setFeedback('Your starting XI must match the selected formation and your bench must include one goalkeeper.'); return;
+    }
+    if (rosterCost > budget) { setFeedback('Your squad is over budget. Remove a player to continue.'); return; }
+    const clubCounts = new Map<number, number>();
+    for (const player of draftPlayers) if (player.clubId != null) clubCounts.set(player.clubId, (clubCounts.get(player.clubId) ?? 0) + 1);
+    if ([...clubCounts.values()].some((count) => count > 3)) { setFeedback('Choose no more than three players from each club.'); return; }
+    setSaving(true);
+    setFeedback('');
+    try {
+      await api.saveSquad({
+        formation,
+        starters: starters.map((player) => player.playerId),
+        bench: bench.map((player) => player.playerId),
+        captainId: selectedCaptain.playerId,
+        viceCaptainId: selectedVice.playerId,
+        gameweek,
+      });
+      onBack();
+    } catch (error) {
+      setFeedback((error as Error).message || 'Your squad could not be saved. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <View style={styles.pitchScreen}>
@@ -343,6 +456,7 @@ function PickTeam({ players, onBack }: { players: SquadPlayer[]; onBack: () => v
         <TouchableOpacity onPress={onBack} style={styles.backButton}>
           <Ionicons name="chevron-back" size={22} color={Brand.ink} />
         </TouchableOpacity>
+        <View style={styles.squadProgress}><Text style={styles.progressCount}>{draftPlayers.length}/15</Text><Text style={styles.progressBank}>{`R${budgetLeft.toFixed(1)}m left`}</Text></View>
         <View style={{ zIndex: 10 }}>
           <TouchableOpacity style={styles.formationSelect} onPress={() => setMenuOpen((o) => !o)}>
             <Text style={styles.formationText}>{menuOpen ? 'Formations' : formation}</Text>
@@ -351,7 +465,15 @@ function PickTeam({ players, onBack }: { players: SquadPlayer[]; onBack: () => v
           {menuOpen ? (
             <View style={styles.formationMenu}>
               {FORMATIONS.map((f) => (
-                <TouchableOpacity key={f} onPress={() => { setFormation(f); setMenuOpen(false); }}>
+                <TouchableOpacity key={f} onPress={() => {
+                  const [nextDef, nextMid, nextAtt] = f.split('-').map(Number);
+                  if (byPos('DEF').length > nextDef || byPos('MID').length > nextMid || byPos('ATT').length > nextAtt) {
+                    setFeedback('Move the extra players to your bench before changing to this formation.');
+                    setMenuOpen(false);
+                    return;
+                  }
+                  setFormation(f); setMenuOpen(false); setFeedback('');
+                }}>
                   <Text style={[styles.formationMenuItem, f === formation && { fontFamily: Fonts.bodyBold }]}>{f}</Text>
                 </TouchableOpacity>
               ))}
@@ -362,9 +484,19 @@ function PickTeam({ players, onBack }: { players: SquadPlayer[]; onBack: () => v
 
       {/* Pitch */}
       <View style={styles.pitch}>
+        <LinearGradient
+          colors={['#16834C', '#20A65D', '#087842']}
+          start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
         {Array.from({ length: 8 }).map((_, i) => (
-          <View key={i} style={[styles.stripe, { backgroundColor: i % 2 ? Brand.pitchB : Brand.pitchA }]} />
+          <View key={i} style={[styles.stripe, { backgroundColor: i % 2 ? 'rgba(4,74,43,0.12)' : 'rgba(255,255,255,0.035)' }]} />
         ))}
+        <View pointerEvents="none" style={styles.turfContourOne} />
+        <View pointerEvents="none" style={styles.turfContourTwo} />
+        <View pointerEvents="none" style={styles.turfContourThree} />
+        <View pointerEvents="none" style={styles.turfContourFour} />
+        <View pointerEvents="none" style={styles.turfSheen} />
         <View style={styles.pitchLines} pointerEvents="none">
           <View style={styles.penaltyBox} />
           <View style={styles.goalBox} />
@@ -377,7 +509,12 @@ function PickTeam({ players, onBack }: { players: SquadPlayer[]; onBack: () => v
             return (
               <View key={pos} style={styles.pitchRow}>
                 {Array.from({ length: count }).map((_, i) => (
-                  <PlayerSlot key={i} player={inPos[i]} />
+                  <PlayerSlot key={i} player={inPos[i]} opponent={nextOpponent(inPos[i], fixtures.data?.fixtures ?? [])} captainMode={captainMode} onPress={() => {
+                    const player = inPos[i];
+                    if (player && captainMode) { assignCaptain(player); return; }
+                    setTarget({ position: pos, starter: true, benchOrder: null, replacingId: player?.playerId ?? null });
+                    setFeedback('');
+                  }} />
                 ))}
               </View>
             );
@@ -386,18 +523,67 @@ function PickTeam({ players, onBack }: { players: SquadPlayer[]; onBack: () => v
       </View>
 
       {/* Bench */}
-      <View style={styles.benchEdge} />
-      <View style={styles.bench}>
+      <LinearGradient colors={['#D7A84C', '#F0C56E', '#C58B32']} style={styles.benchEdge} />
+      <LinearGradient colors={['#C8913B', '#E3B35B', '#BF8530']} style={styles.bench}>
         {Array.from({ length: 4 }).map((_, i) => (
-          <PlayerSlot key={i} player={bench[i]} />
+          <PlayerSlot key={i} player={bench[i]} opponent={nextOpponent(bench[i], fixtures.data?.fixtures ?? [])} captainMode={captainMode} onPress={() => {
+            const player = bench[i];
+            if (player && captainMode) { assignCaptain(player); return; }
+            setTarget({ position: null, starter: false, benchOrder: i, replacingId: player?.playerId ?? null });
+            setFeedback('');
+          }} />
         ))}
+      </LinearGradient>
+
+      <View style={styles.builderFooter}>
+        <View style={styles.captainActions}>
+          <TouchableOpacity style={[styles.roleButton, captainMode === 'captain' && styles.roleButtonActive]} onPress={() => setCaptainMode(captainMode === 'captain' ? null : 'captain')}><Text style={styles.roleButtonText}>Set captain</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.roleButton, captainMode === 'vice' && styles.roleButtonActive]} onPress={() => setCaptainMode(captainMode === 'vice' ? null : 'vice')}><Text style={styles.roleButtonText}>Set vice</Text></TouchableOpacity>
+        </View>
+        <TouchableOpacity style={[styles.saveButton, saving && styles.disabledButton]} onPress={save} disabled={saving}>
+          {saving ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.saveButtonText}>Save squad</Text><Ionicons name="checkmark-circle" size={19} color="#FFFFFF" /></>}
+        </TouchableOpacity>
+        {feedback ? <Text style={styles.builderFeedback}>{feedback}</Text> : <Text style={styles.pitchHint}>Tap an empty shirt to pick a player. Tap a shirt to replace them.</Text>}
       </View>
 
-      {players.length === 0 ? (
-        <Text style={styles.pitchHint}>Your squad is empty. Use Transfers to buy players.</Text>
-      ) : null}
+      <Modal visible={!!target} transparent animationType="slide" onRequestClose={() => setTarget(null)}>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.playerPicker}>
+            <View style={styles.pickerHeader}>
+              <View><Text style={styles.pickerTitle}>{target?.starter ? `Choose ${target.position}` : `Bench player ${Number(target?.benchOrder ?? 0) + 1}`}</Text><Text style={styles.pickerSubtitle}>Choose a club player · max 3 per club</Text></View>
+              <TouchableOpacity onPress={() => setTarget(null)}><Ionicons name="close-circle" size={27} color={Brand.muted} /></TouchableOpacity>
+            </View>
+            <TextInput style={styles.searchInput} placeholder="Search player or club" placeholderTextColor={Brand.muted} value={search} onChangeText={setSearch} />
+            {target?.replacingId ? <TouchableOpacity style={styles.removePlayer} onPress={removeTargetPlayer}><Ionicons name="trash-outline" size={17} color="#A52D2D" /><Text style={styles.removePlayerText}>Remove from squad</Text></TouchableOpacity> : null}
+            {playerPool.loading && !playerPool.data ? <ScreenState type="loading" light message="Loading players…" /> : playerPool.error ? <ScreenState type="error" light message={playerPool.error.message} onRetry={playerPool.reload} /> : (
+              <ScrollView keyboardShouldPersistTaps="handled" style={styles.playerChoices}>
+                {filteredPool.map((player) => {
+                  const validation = validatePick(player, draftPlayers, target, budget);
+                  return <TouchableOpacity key={player.id} disabled={!!validation} style={[styles.playerChoice, !!validation && styles.playerChoiceDisabled]} onPress={() => choosePlayer(player)}>
+                    <Jersey club={player.team} size={42} />
+                    <View style={{ flex: 1 }}><Text style={styles.listTitle} numberOfLines={1}>{player.name}</Text><Text style={styles.listSubtitle}>{player.position === 'ATT' ? 'FWD' : player.position} · {player.team}</Text></View>
+                    <Text style={styles.priceText}>{money(player.price)}</Text>
+                    {validation ? <Text style={styles.limitText}>{validation}</Text> : <Ionicons name="add-circle" size={21} color="#16834B" />}
+                  </TouchableOpacity>;
+                })}
+                {filteredPool.length === 0 ? <Text style={styles.emptyPool}>No eligible players match. Try another search.</Text> : null}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
+}
+
+function validatePick(player: ApiPlayer, chosen: SquadPlayer[], target: TargetSlot | null, budget: number) {
+  if (!target) return 'Choose a slot first';
+  const remaining = chosen.filter((picked) => picked.playerId !== target.replacingId);
+  const limits: Record<Position, number> = { GK: 2, DEF: 5, MID: 5, ATT: 3, Unknown: 0 };
+  if (remaining.filter((picked) => picked.position === player.position).length >= limits[player.position]) return 'Position full';
+  if (player.teamId != null && remaining.filter((picked) => picked.clubId === player.teamId).length >= 3) return 'Club limit';
+  if (remaining.reduce((sum, picked) => sum + picked.price, 0) + player.price > budget) return 'Over budget';
+  return '';
 }
 
 function inferFormation(starters: SquadPlayer[]) {
@@ -405,20 +591,48 @@ function inferFormation(starters: SquadPlayer[]) {
   return `${n('DEF')}-${n('MID')}-${n('ATT')}`;
 }
 
-function PlayerSlot({ player }: { player?: SquadPlayer }) {
+function nextOpponent(player: SquadPlayer | undefined, fixtures: ApiFixture[]) {
+  if (!player?.clubId) return null;
+
+  const now = Date.now();
+  const next = fixtures
+    .filter((fixture) => {
+      const isClubFixture = fixture.homeTeamId === player.clubId || fixture.awayTeamId === player.clubId;
+      if (!isClubFixture || !['Scheduled', 'Live'].includes(fixture.status)) return false;
+      return fixture.status === 'Live' || !fixture.kickoffUtc || Date.parse(fixture.kickoffUtc) >= now;
+    })
+    .sort((a, b) => {
+      if (a.status === 'Live' && b.status !== 'Live') return -1;
+      if (b.status === 'Live' && a.status !== 'Live') return 1;
+      return (a.kickoffUtc ? Date.parse(a.kickoffUtc) : Number.MAX_SAFE_INTEGER)
+        - (b.kickoffUtc ? Date.parse(b.kickoffUtc) : Number.MAX_SAFE_INTEGER);
+    })[0];
+
+  if (!next) return null;
+  return next.homeTeamId === player.clubId ? next.awayTeam : next.homeTeam;
+}
+
+function PlayerSlot({ player, opponent, captainMode, onPress }: {
+  player?: SquadPlayer; opponent?: string | null; captainMode?: 'captain' | 'vice' | null; onPress?: () => void;
+}) {
   return (
-    <View style={styles.slotWrap}>
-      <View style={styles.slot}>
-        {player ? <Jersey club={player.club} size={42} /> : <View style={styles.emptySlot}><Ionicons name="add" size={16} color="#E8F5EC" /></View>}
+    <TouchableOpacity accessibilityRole="button" accessibilityLabel={player ? `${player.name}, ${opponent ? `versus ${opponent}` : 'next opponent to be confirmed'}` : `Add ${captainMode ? 'captain or vice-captain' : 'player'}`} onPress={onPress} style={styles.slotWrap}>
+      <View style={[styles.slot, player && styles.filledSlot]}>
+        {player ? <Jersey club={player.club} size={46} /> : <View style={styles.emptyShirt}><Jersey size={44} /><View style={styles.addBadge}><Ionicons name="add" size={13} color="#174632" /></View></View>}
         {player?.isCaptain ? <Text style={styles.captainBadge}>C</Text> : null}
-        {player?.isViceCaptain ? <Text style={styles.captainBadge}>V</Text> : null}
+        {player?.isViceCaptain ? <Text style={[styles.captainBadge, styles.viceBadge]}>V</Text> : null}
       </View>
       {player ? (
-        <Text style={styles.slotName} numberOfLines={1}>
-          {player.name.split(' ').slice(-1)[0]}
-        </Text>
+        <>
+          <Text style={styles.slotName} numberOfLines={1}>
+            {player.name.trim().split(/\s+/).slice(-1)[0]}
+          </Text>
+          <Text style={styles.slotOpponent} numberOfLines={1}>
+            {opponent ? `vs ${opponent}` : 'vs TBC'}
+          </Text>
+        </>
       ) : null}
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -434,6 +648,7 @@ function MarketTab() {
   const players = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data ?? [])
+      .filter((p) => p.teamId != null && p.team)
       .filter((p) => position === 'ALL' || p.position === position)
       .filter((p) => !q || p.name.toLowerCase().includes(q) || (p.team ?? '').toLowerCase().includes(q))
       .sort((a, b) => b.price - a.price)
@@ -539,18 +754,22 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   managerCard: {
-    backgroundColor: Brand.greenDark,
-    borderRadius: 10,
+    borderRadius: 22,
     borderWidth: 1,
-    borderColor: '#4FBF70',
+    borderColor: 'rgba(255,255,255,0.32)',
+    overflow: 'hidden',
     marginHorizontal: -6,
     paddingHorizontal: 18,
-    paddingVertical: 16,
-    marginBottom: 28,
-    ...Shadow,
+    paddingVertical: 18,
+    marginBottom: 20,
+    shadowColor: '#064E2B',
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    elevation: 8,
   },
   dashboardCard: {
-    minHeight: 388,
+    minHeight: 330,
     justifyContent: 'space-between',
   },
   teamHeaderRow: {
@@ -616,9 +835,11 @@ const styles = StyleSheet.create({
     gap: 3,
   },
   actionButton: {
-    backgroundColor: Brand.greenDeep,
+    backgroundColor: '#0C5633',
     borderRadius: 14,
-    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    paddingVertical: 10,
     alignItems: 'center',
     alignSelf: 'center',
     width: '72%',
@@ -630,10 +851,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
   },
   quickNavCard: {
-    backgroundColor: Brand.mint,
-    borderRadius: 10,
+    backgroundColor: '#E9F8EF',
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: '#CBEBD7',
     paddingHorizontal: 14,
-    paddingVertical: 26,
+    paddingVertical: 20,
     marginHorizontal: 6,
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -740,19 +963,19 @@ const styles = StyleSheet.create({
   },
 
   // Pick team
-  pitchScreen: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-  },
+  pitchScreen: { flex: 1, backgroundColor: '#F1F5F3' },
   pitchToolbar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    paddingHorizontal: 6,
-    marginTop: 110,
-    marginBottom: 6,
+    marginTop: 8,
+    marginBottom: 10,
+    paddingHorizontal: 14,
     zIndex: 10,
   },
+  squadProgress: { alignItems: 'center', minWidth: 124, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: '#183B31' },
+  progressCount: { fontFamily: Fonts.bodyBold, color: '#FFFFFF', fontSize: 13 },
+  progressBank: { fontFamily: Fonts.bodySemi, color: '#EBC96A', fontSize: 10, marginTop: 1 },
   backButton: {
     padding: 4,
   },
@@ -762,10 +985,11 @@ const styles = StyleSheet.create({
     gap: 14,
     backgroundColor: '#FFFFFF',
     borderWidth: 1,
-    borderColor: '#9C9C9C',
-    borderRadius: 8,
-    paddingVertical: 3,
-    paddingHorizontal: 8,
+    borderColor: '#D6E5DA',
+    borderRadius: 14,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    ...Shadow,
   },
   formationText: {
     fontFamily: Fonts.body,
@@ -790,8 +1014,13 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   pitch: {
-    height: 360,
+    flex: 1,
+    minHeight: 300,
+    maxHeight: 440,
     overflow: 'hidden',
+    borderTopWidth: 1,
+    borderBottomWidth: 1,
+    borderColor: 'rgba(255,255,255,0.4)',
   },
   stripe: {
     flex: 1,
@@ -799,8 +1028,11 @@ const styles = StyleSheet.create({
   pitchLines: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: 'rgba(238,255,244,0.72)',
     borderTopWidth: 0,
+    shadowColor: '#064E2B',
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
   },
   penaltyBox: {
     position: 'absolute',
@@ -810,7 +1042,7 @@ const styles = StyleSheet.create({
     height: 64,
     borderWidth: 2,
     borderTopWidth: 0,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: 'rgba(238,255,244,0.72)',
   },
   goalBox: {
     position: 'absolute',
@@ -820,7 +1052,7 @@ const styles = StyleSheet.create({
     height: 24,
     borderWidth: 2,
     borderTopWidth: 0,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: 'rgba(238,255,244,0.72)',
   },
   halfLine: {
     position: 'absolute',
@@ -828,7 +1060,7 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     height: 2,
-    backgroundColor: 'rgba(255,255,255,0.85)',
+    backgroundColor: 'rgba(238,255,244,0.72)',
   },
   centerCircle: {
     position: 'absolute',
@@ -840,7 +1072,7 @@ const styles = StyleSheet.create({
     height: 80,
     borderRadius: 40,
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.85)',
+    borderColor: 'rgba(238,255,244,0.72)',
   },
   pitchRows: {
     position: 'absolute', top: 0, left: 0, right: 0, bottom: 0,
@@ -853,15 +1085,18 @@ const styles = StyleSheet.create({
   },
   slotWrap: {
     alignItems: 'center',
-    width: 56,
+    width: 72,
   },
   slot: {
-    width: 44,
-    height: 44,
+    width: 50,
+    height: 48,
     backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
+  filledSlot: { width: 54, height: 54, borderRadius: 13, backgroundColor: 'rgba(246,255,249,0.18)', borderWidth: 1, borderColor: 'rgba(246,255,249,0.44)', shadowColor: '#073D28', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.22, shadowRadius: 5, elevation: 2 },
+  emptyShirt: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.88 },
+  addBadge: { position: 'absolute', right: -3, bottom: 0, width: 19, height: 19, borderRadius: 10, backgroundColor: '#F4D578', borderWidth: 2, borderColor: 'rgba(10,89,52,0.85)', alignItems: 'center', justifyContent: 'center' },
   emptySlot: {
     width: 25,
     height: 30,
@@ -874,13 +1109,25 @@ const styles = StyleSheet.create({
   },
   slotName: {
     fontFamily: Fonts.bodySemi,
-    fontSize: 9,
+    fontSize: 10,
     color: '#FFFFFF',
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    paddingHorizontal: 3,
+    backgroundColor: 'rgba(5,45,28,0.88)',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    marginTop: 3,
+    borderRadius: 7,
+    maxWidth: 70,
+  },
+  slotOpponent: {
+    fontFamily: Fonts.bodyMedium,
+    fontSize: 8,
+    color: '#F1FFF5',
+    backgroundColor: 'rgba(7,61,37,0.72)',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
     marginTop: 2,
-    borderRadius: 2,
-    maxWidth: 56,
+    borderRadius: 6,
+    maxWidth: 70,
   },
   captainBadge: {
     position: 'absolute',
@@ -889,24 +1136,48 @@ const styles = StyleSheet.create({
     width: 14,
     height: 14,
     borderRadius: 7,
-    backgroundColor: Brand.ink,
-    color: '#FFFFFF',
+    backgroundColor: '#F3C55B',
+    color: '#17372B',
     fontFamily: Fonts.bodyBold,
     fontSize: 8,
     textAlign: 'center',
     lineHeight: 14,
     overflow: 'hidden',
   },
+  viceBadge: { backgroundColor: '#D5E9F5', color: '#173B51' },
   benchEdge: {
-    height: 10,
-    backgroundColor: Brand.benchEdge,
+    height: 8,
   },
   bench: {
-    backgroundColor: Brand.benchWood,
     flexDirection: 'row',
     justifyContent: 'space-evenly',
-    paddingVertical: 10,
+    paddingVertical: 12,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
+    borderBottomWidth: 3,
+    borderColor: 'rgba(103,65,16,0.28)',
   },
+  builderFooter: { paddingHorizontal: 14, paddingTop: 9, paddingBottom: 10, gap: 7 },
+  captainActions: { flexDirection: 'row', justifyContent: 'center', gap: 8 },
+  roleButton: { minHeight: 34, paddingHorizontal: 14, borderRadius: 12, borderWidth: 1, borderColor: '#D7E2DB', backgroundColor: '#FFFFFF', alignItems: 'center', justifyContent: 'center' },
+  roleButtonActive: { backgroundColor: '#F4D578', borderColor: '#D8AA3C' },
+  roleButtonText: { fontFamily: Fonts.bodySemi, color: '#203C31', fontSize: 11 },
+  saveButton: { minHeight: 46, borderRadius: 14, backgroundColor: '#153E32', flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 9, ...Shadow },
+  saveButtonText: { fontFamily: Fonts.bodyBold, fontSize: 14, color: '#FFFFFF' },
+  disabledButton: { opacity: 0.6 },
+  builderFeedback: { fontFamily: Fonts.bodySemi, textAlign: 'center', color: '#9B3434', fontSize: 11, paddingHorizontal: 6 },
+  modalBackdrop: { flex: 1, backgroundColor: 'rgba(8,24,17,0.58)', justifyContent: 'flex-end' },
+  playerPicker: { maxHeight: '88%', minHeight: '55%', paddingHorizontal: 16, paddingTop: 18, paddingBottom: 18, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: '#F5F8F6' },
+  pickerHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  pickerTitle: { fontFamily: Fonts.headingBold, color: '#17372B', fontSize: 19 },
+  pickerSubtitle: { fontFamily: Fonts.body, color: '#718078', fontSize: 12, marginTop: 3 },
+  removePlayer: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: 10, backgroundColor: '#FFF0ED', marginBottom: 8 },
+  removePlayerText: { fontFamily: Fonts.bodySemi, color: '#A52D2D', fontSize: 12 },
+  playerChoices: { flexGrow: 0 },
+  playerChoice: { minHeight: 66, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 9, marginBottom: 6, borderRadius: 13, borderWidth: 1, borderColor: '#E0E9E3', backgroundColor: '#FFFFFF' },
+  playerChoiceDisabled: { opacity: 0.5 },
+  limitText: { maxWidth: 68, fontFamily: Fonts.bodySemi, fontSize: 9, color: '#9B3434', textAlign: 'right' },
+  emptyPool: { color: '#718078', textAlign: 'center', paddingVertical: 24, fontFamily: Fonts.body },
   pitchHint: {
     fontFamily: Fonts.bodyMedium,
     fontSize: 12,
@@ -914,5 +1185,26 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 14,
     paddingHorizontal: 16,
+  },
+  turfContourOne: {
+    position: 'absolute', width: 280, height: 280, borderRadius: 140,
+    borderWidth: 1, borderColor: 'rgba(223,255,232,0.10)', top: -145, left: -90,
+  },
+  turfContourTwo: {
+    position: 'absolute', width: 390, height: 390, borderRadius: 195,
+    borderWidth: 1, borderColor: 'rgba(223,255,232,0.13)', bottom: -250, right: -100,
+  },
+  turfContourThree: {
+    position: 'absolute', width: 210, height: 210, borderRadius: 105,
+    borderWidth: 1, borderColor: 'rgba(223,255,232,0.11)', top: -118, left: -54,
+  },
+  turfContourFour: {
+    position: 'absolute', width: 300, height: 300, borderRadius: 150,
+    borderWidth: 1, borderColor: 'rgba(223,255,232,0.10)', bottom: -208, right: -55,
+  },
+  turfSheen: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(5,70,38,0.04)',
+    borderRadius: 2,
   },
 });

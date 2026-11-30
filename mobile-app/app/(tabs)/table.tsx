@@ -9,9 +9,11 @@ import { useApi } from '@/src/lib/api/useApi';
 import { ApiFixture, ApiPlayer, ApiTeam } from '@/src/lib/api/types';
 import { buildTeamLookup, computeStandings } from '@/src/lib/football';
 import { Brand, Fonts, Shadow } from '@/src/theme/design';
+import { useAuth } from '@/src/lib/auth/AuthContext';
 
 type Section = 'Players' | 'Teams' | 'Standings';
 type Venue = 'Overall' | 'Home' | 'Away';
+type PositionFilter = 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATT';
 
 async function loadStats() {
   const [fixtureData, teamData, playerData] = await Promise.all([api.getFixtures(), api.getTeams(), api.getPlayers()]);
@@ -19,11 +21,16 @@ async function loadStats() {
 }
 
 export default function TableScreen() {
+  const { user } = useAuth();
   const { data, error, loading, reload } = useApi(loadStats, []);
+  const profile = useApi(() => user ? api.getMe() : Promise.resolve(null), [user?.id]);
   const [section, setSection] = useState<Section>('Standings');
   const [venue, setVenue] = useState<Venue>('Overall');
+  const [positionFilter, setPositionFilter] = useState<PositionFilter>('ALL');
   const teams = data?.teams ?? [];
   const players = data?.players ?? [];
+  const rosteredPlayers = players.filter((player) => player.teamId != null && player.team);
+  const filteredPlayers = positionFilter === 'ALL' ? rosteredPlayers : rosteredPlayers.filter((player) => player.position === positionFilter);
   const fixtures = data?.fixtures ?? [];
   const standings = useMemo(() => {
     const scopedFixtures: ApiFixture[] = fixtures.map((fixture) => {
@@ -66,6 +73,16 @@ export default function TableScreen() {
           </View>
         ) : null}
 
+        {section === 'Players' ? (
+          <View style={styles.positionFilters}>
+            {([['ALL', 'All'], ['GK', 'GK'], ['DEF', 'DEF'], ['MID', 'MID'], ['ATT', 'FWD']] as [PositionFilter, string][]).map(([value, label]) => (
+              <TouchableOpacity key={value} onPress={() => setPositionFilter(value)} style={[styles.positionFilter, positionFilter === value && styles.positionFilterActive]}>
+                <Text style={[styles.positionFilterText, positionFilter === value && styles.positionFilterTextActive]}>{label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+
         {loading && !data ? <ScreenState type="loading" light message="Loading football data..." /> : error ? (
           <ScreenState type="error" light message={error.message} onRetry={reload} />
         ) : section === 'Standings' ? (
@@ -77,10 +94,11 @@ export default function TableScreen() {
               <Text style={[styles.headText, styles.smallCell]}>Pts</Text>
             </View>
             {standings.map((row) => (
-              <View key={row.teamId ?? row.team} style={styles.tableRow}>
+              <View key={row.teamId ?? row.team} style={[styles.tableRow, row.teamId != null && row.teamId === profile.data?.favouriteClubId && styles.tableRowFavourite]}>
                 <Text style={styles.position}>{row.position}</Text>
                 <Crest name={row.team} url={row.crestUrl} size={24} />
                 <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
+                {row.teamId != null && row.teamId === profile.data?.favouriteClubId ? <Ionicons name="star" size={14} color="#C59425" /> : null}
                 <Text style={styles.smallCell}>{row.played}</Text>
                 <Text style={styles.smallCell}>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</Text>
                 <Text style={[styles.smallCell, styles.points]}>{row.points}</Text>
@@ -90,7 +108,7 @@ export default function TableScreen() {
         ) : section === 'Teams' ? (
           teams.length ? teams.map((team: ApiTeam) => <TeamRow key={team.id} name={team.name} crest={team.crestUrl} />) : <ScreenState type="empty" light message="No teams are available." />
         ) : (
-          players.length ? players.map((player: ApiPlayer) => <PlayerRow key={player.id} player={player} />) : <ScreenState type="empty" light message="No players are available." />
+          filteredPlayers.length ? filteredPlayers.map((player: ApiPlayer) => <PlayerRow key={player.id} player={player} />) : <ScreenState type="empty" light message="No signed players are available for this position." />
         )}
         <Text style={styles.footnote}>Data from the Touchline football database. Standings use completed matches.</Text>
       </ScrollView>
@@ -103,7 +121,7 @@ function TeamRow({ name, crest }: { name: string; crest: string | null }) {
 }
 
 function PlayerRow({ player }: { player: ApiPlayer }) {
-  return <View style={styles.listRow}><Crest name={player.team} url={player.teamCrest} size={28} /><View style={styles.playerInfo}><Text style={styles.listName}>{player.name}</Text><Text style={styles.subText}>{player.position} · {player.team ?? 'No club'}</Text></View><Text style={styles.price}>{`R${player.price.toFixed(1)}m`}</Text></View>;
+  return <View style={styles.listRow}><Crest name={player.team} url={player.teamCrest} size={28} /><View style={styles.playerInfo}><Text style={styles.listName}>{player.name}</Text><Text style={styles.subText}>{player.position === 'ATT' ? 'FWD' : player.position} · {player.team}</Text></View><Text style={styles.price}>{`R${player.price.toFixed(1)}m`}</Text></View>;
 }
 
 const styles = StyleSheet.create({
@@ -116,6 +134,11 @@ const styles = StyleSheet.create({
   segmentText: { fontFamily: Fonts.bodySemi, fontSize: 14, color: Brand.ink },
   segmentTextActive: { color: '#101A14' },
   filters: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  positionFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 14 },
+  positionFilter: { minWidth: 51, alignItems: 'center', paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: '#EDF1EF', borderWidth: 1, borderColor: '#E0E7E2' },
+  positionFilterActive: { backgroundColor: '#173E32', borderColor: '#173E32' },
+  positionFilterText: { fontFamily: Fonts.bodySemi, color: '#43584C', fontSize: 12 },
+  positionFilterTextActive: { color: '#FFFFFF' },
   season: { backgroundColor: '#F0F2F3', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, color: Brand.ink, fontFamily: Fonts.bodyMedium, marginRight: 2 },
   filter: { backgroundColor: '#F0F2F3', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
   filterActive: { backgroundColor: '#9EF2C0' },
@@ -127,6 +150,7 @@ const styles = StyleSheet.create({
   clubCell: { flex: 1 },
   smallCell: { width: 44, textAlign: 'right', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 12 },
   tableRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: '#E7E9EA' },
+  tableRowFavourite: { backgroundColor: '#FFF6DF', borderLeftWidth: 4, borderLeftColor: '#D4A338' },
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
   clubName: { flex: 1, fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 13 },
   points: { color: '#087C3A', fontFamily: Fonts.bodyBold },

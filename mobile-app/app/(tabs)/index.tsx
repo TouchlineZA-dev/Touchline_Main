@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -11,12 +11,25 @@ import { useAuth } from '@/src/lib/auth/AuthContext';
 import { Snapshot, ApiFixture } from '@/src/lib/api/types';
 import { formatDayHeader, formatKickoffTime } from '@/src/lib/football';
 import { Brand, Fonts, Shadow } from '@/src/theme/design';
+import NewsFeedAd from '@/src/components/NewsFeedAd';
 
 export default function DashboardScreen() {
   const { user } = useAuth();
+  const [newsTab, setNewsTab] = useState<'all' | 'club'>('all');
   const snapshot = useApi<Snapshot | null>(() => user ? api.getSnapshot() : Promise.resolve(null), [user?.id]);
+  const profile = useApi(() => user ? api.getMe() : Promise.resolve(null), [user?.id]);
+  const clubs = useApi(() => api.getTeams().then((result) => result.teams), []);
   const fixtures = useApi(() => api.getFixtures(), []);
   const news = useApi(() => api.getNews({ limit: 3 }), []);
+  const favouriteClubId = profile.data?.favouriteClubId ?? null;
+  const favouriteClubName = clubs.data?.find((club) => club.id === favouriteClubId)?.name;
+  const clubNews = useApi(
+    () => favouriteClubId ? api.getClubNews(favouriteClubId) : Promise.resolve({ articles: [] }),
+    [favouriteClubId],
+  );
+  const displayedStories = newsTab === 'club' ? clubNews.data?.articles ?? [] : news.data?.articles ?? [];
+  const newsLoading = newsTab === 'club' ? clubNews.loading : news.loading;
+  const newsError = newsTab === 'club' ? clubNews.error : news.error;
   const upcoming = fixtures.data?.fixtures.find((f) => f.status === 'Live' || (f.kickoffUtc && Date.parse(f.kickoffUtc) >= Date.now()));
 
   return (
@@ -62,15 +75,29 @@ export default function DashboardScreen() {
           <Action label="Leagues" onPress={() => router.push('/leagues')} />
         </View>
 
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Latest stories</Text></View>
-        {news.loading ? <Text style={styles.muted}>Loading news…</Text> : news.error ? <Text style={styles.muted}>News is temporarily unavailable.</Text> : (news.data?.articles ?? []).map((article) => (
-          <TouchableOpacity key={article.id} style={styles.story} onPress={() => Linking.openURL(article.url)}>
-            {article.imageUrl ? <Image source={{ uri: article.imageUrl }} style={styles.storyImage} /> : <View style={styles.storyImageFallback}><Ionicons name="newspaper-outline" size={24} color={Brand.greenText} /></View>}
-            <View style={styles.storyText}><Text style={styles.storySource}>{article.source}</Text><Text style={styles.storyTitle} numberOfLines={2}>{article.title}</Text></View>
-            <Ionicons name="chevron-forward" size={18} color={Brand.muted} />
+        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Newsroom</Text></View>
+        <View style={styles.newsTabs}>
+          <TouchableOpacity style={[styles.newsTab, newsTab === 'all' && styles.newsTabActive]} onPress={() => setNewsTab('all')}>
+            <Text style={[styles.newsTabText, newsTab === 'all' && styles.newsTabTextActive]}>Latest</Text>
           </TouchableOpacity>
+          {favouriteClubId ? (
+            <TouchableOpacity style={[styles.newsTab, newsTab === 'club' && styles.newsTabClubActive]} onPress={() => setNewsTab('club')}>
+              <Ionicons name="shield-checkmark" size={15} color={newsTab === 'club' ? '#FFFFFF' : '#145A37'} />
+              <Text numberOfLines={1} style={[styles.newsTabText, newsTab === 'club' && styles.newsTabTextActive]}>{favouriteClubName ?? 'My club'}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        {newsLoading ? <Text style={styles.muted}>Loading news…</Text> : newsError ? <Text style={styles.muted}>{newsTab === 'club' ? 'Team news is temporarily unavailable.' : 'News is temporarily unavailable.'}</Text> : displayedStories.map((article, index) => (
+          <React.Fragment key={article.id}>
+            <TouchableOpacity style={styles.story} onPress={() => Linking.openURL(article.url)}>
+              {article.imageUrl ? <Image source={{ uri: article.imageUrl }} style={styles.storyImage} /> : <View style={styles.storyImageFallback}><Ionicons name="newspaper-outline" size={24} color={Brand.greenText} /></View>}
+              <View style={styles.storyText}><Text style={styles.storySource}>{article.source}</Text><Text style={styles.storyTitle} numberOfLines={2}>{article.title}</Text></View>
+              <Ionicons name="chevron-forward" size={18} color={Brand.muted} />
+            </TouchableOpacity>
+            {index === 1 ? <NewsFeedAd /> : null}
+          </React.Fragment>
         ))}
-        {news.data?.articles.length === 0 ? <Text style={styles.muted}>No stories are available right now.</Text> : null}
+        {!newsLoading && !newsError && displayedStories.length === 0 ? <Text style={styles.muted}>{newsTab === 'club' ? `No ${favouriteClubName ?? 'club'} stories are available right now.` : 'No stories are available right now.'}</Text> : null}
         <TouchableOpacity style={styles.tableLink} onPress={() => router.push('/table')}><Text style={styles.tableLinkText}>View PSL stats and standings</Text><Ionicons name="arrow-forward" size={18} color={Brand.greenText} /></TouchableOpacity>
       </ScrollView>
     </View>
@@ -129,6 +156,12 @@ const styles = StyleSheet.create({
   storyText: { flex: 1 },
   storySource: { fontFamily: Fonts.bodyMedium, color: Brand.greenText, fontSize: 11 },
   storyTitle: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 13, marginTop: 3 },
+  newsTabs: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  newsTab: { minHeight: 38, maxWidth: '70%', paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: '#D7E4DC', backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  newsTabActive: { backgroundColor: '#153E32', borderColor: '#153E32' },
+  newsTabClubActive: { backgroundColor: '#16834B', borderColor: '#16834B' },
+  newsTabText: { fontFamily: Fonts.bodySemi, color: '#426052', fontSize: 12 },
+  newsTabTextActive: { color: '#FFFFFF' },
   tableLink: { marginTop: 18, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderColor: '#E8ECE9' },
   tableLinkText: { fontFamily: Fonts.bodySemi, color: Brand.greenText, fontSize: 14 },
 });
