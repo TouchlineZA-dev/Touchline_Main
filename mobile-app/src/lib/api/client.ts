@@ -11,6 +11,7 @@ import {
   LeagueSummary,
   Me,
   NewsCategory,
+  PlayerRankings,
   Season,
   SeasonRef,
   Snapshot,
@@ -112,6 +113,10 @@ class ApiClient {
 
   getGameweeks(seasonId?: number) {
     return this.request<{ count: number; gameweeks: Gameweek[] }>(`/gameweeks${seasonId ? `?seasonId=${seasonId}` : ''}`);
+  }
+
+  getPlayerRankings() {
+    return this.request<PlayerRankings>('/player-rankings');
   }
 
   // --- News service ---

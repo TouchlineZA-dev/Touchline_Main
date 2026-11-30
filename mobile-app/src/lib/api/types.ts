@@ -62,6 +62,27 @@ export interface Gameweek {
   fixtureIds?: number[] | null;
 }
 
+export interface PlayerRankingRow {
+  rank: number;
+  playerId: number;
+  sportmonksPlayerId: number;
+  player: string;
+  jerseyNumber: number | null;
+  club: string | null;
+  clubId: number | null;
+  total: number;
+}
+
+export interface PlayerRankings {
+  season: { id: number; sportmonksSeasonId: number; name: string; isCurrent: boolean };
+  matchesCounted: number;
+  rankings: {
+    goals: PlayerRankingRow[];
+    assists: PlayerRankingRow[];
+    cleanSheets: PlayerRankingRow[];
+  };
+}
+
 export interface Me {
   id: number;
   username: string | null;

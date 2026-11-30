@@ -14,6 +14,7 @@ import { useAuth } from '@/src/lib/auth/AuthContext';
 type Section = 'Players' | 'Teams' | 'Standings';
 type Venue = 'Overall' | 'Home' | 'Away';
 type PositionFilter = 'ALL' | 'GK' | 'DEF' | 'MID' | 'ATT';
+type PlayerView = 'Goals' | 'Assists' | 'Man of the Match' | 'Player List';
 
 async function loadStats() {
   const [fixtureData, teamData, playerData] = await Promise.all([api.getFixtures(), api.getTeams(), api.getPlayers()]);
@@ -27,6 +28,8 @@ export default function TableScreen() {
   const [section, setSection] = useState<Section>('Standings');
   const [venue, setVenue] = useState<Venue>('Overall');
   const [positionFilter, setPositionFilter] = useState<PositionFilter>('ALL');
+  const [playerView, setPlayerView] = useState<PlayerView>('Goals');
+  const rankings = useApi(() => api.getPlayerRankings(), []);
   const teams = data?.teams ?? [];
   const players = data?.players ?? [];
   const rosteredPlayers = players.filter((player) => player.teamId != null && player.team);
@@ -48,6 +51,26 @@ export default function TableScreen() {
     });
     return computeStandings(scopedFixtures, buildTeamLookup(teams)).filter((row) => row.team.length > 0);
   }, [fixtures, teams, venue]);
+  const formByTeam = useMemo(() => {
+    const result = new Map<number, Array<'W' | 'D' | 'L'>>();
+    const completed = fixtures
+      .filter((fixture) => fixture.status === 'Finished' && fixture.kickoffUtc && fixture.homeScore != null && fixture.awayScore != null)
+      .sort((a, b) => Date.parse(a.kickoffUtc!) - Date.parse(b.kickoffUtc!));
+    for (const fixture of completed) {
+      if (fixture.homeTeamId != null) {
+        const form = result.get(fixture.homeTeamId) ?? [];
+        form.push(fixture.homeScore! > fixture.awayScore! ? 'W' : fixture.homeScore! < fixture.awayScore! ? 'L' : 'D');
+        result.set(fixture.homeTeamId, form);
+      }
+      if (fixture.awayTeamId != null) {
+        const form = result.get(fixture.awayTeamId) ?? [];
+        form.push(fixture.awayScore! > fixture.homeScore! ? 'W' : fixture.awayScore! < fixture.homeScore! ? 'L' : 'D');
+        result.set(fixture.awayTeamId, form);
+      }
+    }
+    for (const [teamId, form] of result) result.set(teamId, form.slice(-5));
+    return result;
+  }, [fixtures]);
 
   return (
     <View style={styles.container}>
@@ -74,6 +97,16 @@ export default function TableScreen() {
         ) : null}
 
         {section === 'Players' ? (
+          <View style={styles.playerViews}>
+            {(['Goals', 'Assists', 'Man of the Match', 'Player List'] as PlayerView[]).map((item) => (
+              <TouchableOpacity key={item} onPress={() => setPlayerView(item)} style={[styles.playerView, playerView === item && styles.playerViewActive]}>
+                <Text style={[styles.playerViewText, playerView === item && styles.playerViewTextActive]}>{item === 'Goals' ? 'Top scorers' : item === 'Assists' ? 'Assists' : item}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        ) : null}
+
+        {section === 'Players' && playerView === 'Player List' ? (
           <View style={styles.positionFilters}>
             {([['ALL', 'All'], ['GK', 'GK'], ['DEF', 'DEF'], ['MID', 'MID'], ['ATT', 'FWD']] as [PositionFilter, string][]).map(([value, label]) => (
               <TouchableOpacity key={value} onPress={() => setPositionFilter(value)} style={[styles.positionFilter, positionFilter === value && styles.positionFilterActive]}>
@@ -97,7 +130,10 @@ export default function TableScreen() {
               <View key={row.teamId ?? row.team} style={[styles.tableRow, row.teamId != null && row.teamId === profile.data?.favouriteClubId && styles.tableRowFavourite]}>
                 <Text style={styles.position}>{row.position}</Text>
                 <Crest name={row.team} url={row.crestUrl} size={24} />
-                <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
+                <View style={styles.clubInfo}>
+                  <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
+                  <TeamForm form={row.teamId == null ? [] : formByTeam.get(row.teamId) ?? []} />
+                </View>
                 {row.teamId != null && row.teamId === profile.data?.favouriteClubId ? <Ionicons name="star" size={14} color="#C59425" /> : null}
                 <Text style={styles.smallCell}>{row.played}</Text>
                 <Text style={styles.smallCell}>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</Text>
@@ -107,10 +143,32 @@ export default function TableScreen() {
           </View>
         ) : section === 'Teams' ? (
           teams.length ? teams.map((team: ApiTeam) => <TeamRow key={team.id} name={team.name} crest={team.crestUrl} />) : <ScreenState type="empty" light message="No teams are available." />
-        ) : (
+        ) : playerView === 'Player List' ? (
           filteredPlayers.length ? filteredPlayers.map((player: ApiPlayer) => <PlayerRow key={player.id} player={player} />) : <ScreenState type="empty" light message="No signed players are available for this position." />
+        ) : playerView === 'Man of the Match' ? (
+          <ScreenState type="empty" light message="Man of the Match data is not available in the football database yet." />
+        ) : rankings.loading && !rankings.data ? (
+          <ScreenState type="loading" light message="Loading player rankings..." />
+        ) : rankings.error ? (
+          <ScreenState type="error" light message={rankings.error.message} onRetry={rankings.reload} />
+        ) : (
+          <>
+            <Text style={styles.leaderboardSeason}>{rankings.data?.season.name ?? 'Current season'} · Completed matches</Text>
+            {(playerView === 'Goals' ? rankings.data?.rankings.goals : rankings.data?.rankings.assists)?.length ?
+              (playerView === 'Goals' ? rankings.data!.rankings.goals : rankings.data!.rankings.assists).map((row) => (
+                <View key={row.playerId} style={styles.leaderRow}>
+                  <Text style={styles.leaderRank}>{row.rank}</Text>
+                  <Crest name={row.club} url={row.clubId == null ? null : teams.find((team) => team.id === row.clubId)?.crestUrl ?? null} size={30} />
+                  <View style={styles.leaderPlayer}>
+                    <Text style={styles.leaderName} numberOfLines={1}>{row.player}</Text>
+                    <Text style={styles.subText}>{row.club ?? 'Club unavailable'}{row.jerseyNumber != null ? ` · #${row.jerseyNumber}` : ''}</Text>
+                  </View>
+                  <View style={styles.leaderTotal}><Text style={styles.leaderTotalValue}>{row.total}</Text><Text style={styles.leaderTotalLabel}>{playerView === 'Goals' ? 'GOALS' : 'ASSISTS'}</Text></View>
+                </View>
+              )) : <ScreenState type="empty" light message={`No ${playerView === 'Goals' ? 'goalscorers' : 'assists'} are recorded for this season yet.`} />}
+          </>
         )}
-        <Text style={styles.footnote}>Data from the Touchline football database. Standings use completed matches.</Text>
+        <Text style={styles.footnote}>Data from the Touchline football database. Standings and player rankings use completed matches. Form shows each club’s last five results.</Text>
       </ScrollView>
     </View>
   );
@@ -118,6 +176,18 @@ export default function TableScreen() {
 
 function TeamRow({ name, crest }: { name: string; crest: string | null }) {
   return <View style={styles.listRow}><Crest name={name} url={crest} size={28} /><Text style={styles.listName}>{name}</Text><Ionicons name="chevron-forward" size={18} color={Brand.muted} /></View>;
+}
+
+function TeamForm({ form }: { form: Array<'W' | 'D' | 'L'> }) {
+  return (
+    <View accessibilityLabel={`Last five results: ${form.length ? form.join(', ') : 'no completed matches'}`} style={styles.formRow}>
+      {form.map((result, index) => (
+        <View key={`${result}-${index}`} style={[styles.formDot, result === 'W' ? styles.formWin : result === 'D' ? styles.formDraw : styles.formLoss]}>
+          <Text style={styles.formLetter}>{result}</Text>
+        </View>
+      ))}
+    </View>
+  );
 }
 
 function PlayerRow({ player }: { player: ApiPlayer }) {
@@ -133,6 +203,11 @@ const styles = StyleSheet.create({
   segmentActive: { backgroundColor: '#9EF2C0', borderRadius: 10 },
   segmentText: { fontFamily: Fonts.bodySemi, fontSize: 14, color: Brand.ink },
   segmentTextActive: { color: '#101A14' },
+  playerViews: { flexDirection: 'row', gap: 6, marginBottom: 14, flexWrap: 'wrap' },
+  playerView: { paddingHorizontal: 11, paddingVertical: 8, borderRadius: 10, backgroundColor: '#EDF1EF' },
+  playerViewActive: { backgroundColor: '#173E32' },
+  playerViewText: { fontFamily: Fonts.bodyMedium, fontSize: 12, color: '#43584C' },
+  playerViewTextActive: { color: '#FFFFFF', fontFamily: Fonts.bodyBold },
   filters: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
   positionFilters: { flexDirection: 'row', flexWrap: 'wrap', gap: 7, marginBottom: 14 },
   positionFilter: { minWidth: 51, alignItems: 'center', paddingHorizontal: 13, paddingVertical: 9, borderRadius: 12, backgroundColor: '#EDF1EF', borderWidth: 1, borderColor: '#E0E7E2' },
@@ -148,12 +223,27 @@ const styles = StyleSheet.create({
   tableHead: { minHeight: 46, backgroundColor: '#F5F6F7', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: 1, borderColor: Brand.line },
   headText: { fontFamily: Fonts.bodySemi, color: Brand.inkSoft, fontSize: 12 },
   clubCell: { flex: 1 },
-  smallCell: { width: 44, textAlign: 'right', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 12 },
-  tableRow: { minHeight: 50, flexDirection: 'row', alignItems: 'center', gap: 7, paddingHorizontal: 12, borderBottomWidth: 1, borderColor: '#E7E9EA' },
+  smallCell: { width: 33, textAlign: 'right', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 11 },
+  tableRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, borderBottomWidth: 1, borderColor: '#E7E9EA' },
   tableRowFavourite: { backgroundColor: '#FFF6DF', borderLeftWidth: 4, borderLeftColor: '#D4A338' },
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
-  clubName: { flex: 1, fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 13 },
+  clubInfo: { flex: 1, minWidth: 76 },
+  clubName: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
+  formRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3, minHeight: 15 },
+  formDot: { width: 14, height: 14, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
+  formWin: { backgroundColor: '#DDF5E5' },
+  formDraw: { backgroundColor: '#FFF0C7' },
+  formLoss: { backgroundColor: '#FBE1E0' },
+  formLetter: { fontFamily: Fonts.bodyBold, fontSize: 8, color: Brand.ink },
   points: { color: '#087C3A', fontFamily: Fonts.bodyBold },
+  leaderboardSeason: { fontFamily: Fonts.bodyMedium, color: Brand.muted, fontSize: 12, marginBottom: 10 },
+  leaderRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, marginBottom: 8, backgroundColor: '#FFFFFF', ...Shadow },
+  leaderRank: { width: 20, textAlign: 'center', fontFamily: Fonts.bodyBold, color: Brand.greenText, fontSize: 15 },
+  leaderPlayer: { flex: 1 },
+  leaderName: { fontFamily: Fonts.bodySemi, fontSize: 14, color: Brand.ink },
+  leaderTotal: { minWidth: 46, alignItems: 'center', paddingVertical: 5, borderRadius: 10, backgroundColor: '#E5F8EC' },
+  leaderTotalValue: { fontFamily: Fonts.headingBold, color: Brand.greenText, fontSize: 17 },
+  leaderTotalLabel: { fontFamily: Fonts.bodyBold, color: Brand.greenText, fontSize: 8, letterSpacing: 0.5 },
   listRow: { minHeight: 62, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, marginBottom: 8, backgroundColor: '#FFFFFF' },
   listName: { flex: 1, fontFamily: Fonts.bodySemi, fontSize: 14, color: Brand.ink },
   playerInfo: { flex: 1 },
