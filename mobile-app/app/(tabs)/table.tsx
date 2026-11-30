@@ -114,23 +114,39 @@ export default function TableScreen() {
           <ScreenState type="error" light message={error.message} onRetry={reload} />
         ) : section === 'Standings' ? (
           <View style={styles.table}>
-            <View style={styles.tableHead}>
-              <Text style={[styles.headText, styles.clubCell]}>Club</Text>
-              <Text style={[styles.headText, styles.smallCell]}>P</Text>
-              <Text style={[styles.headText, styles.smallCell]}>GD</Text>
-              <Text style={[styles.headText, styles.smallCell]}>Pts</Text>
-            </View>
-            {standings.map((row) => (
-              <View key={row.teamId ?? row.team} style={[styles.tableRow, row.teamId != null && row.teamId === profile.data?.favouriteClubId && styles.tableRowFavourite]}>
-                <Text style={styles.position}>{row.position}</Text>
-                <Crest name={row.team} url={row.crestUrl} size={24} />
-                <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
-                {row.teamId != null && row.teamId === profile.data?.favouriteClubId ? <Ionicons name="star" size={14} color="#C59425" /> : null}
-                <Text style={styles.smallCell}>{row.played}</Text>
-                <Text style={styles.smallCell}>{row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference}</Text>
-                <Text style={[styles.smallCell, styles.points]}>{row.points}</Text>
+            <View style={styles.standingsTable}>
+              <ScrollView horizontal showsHorizontalScrollIndicator nestedScrollEnabled style={styles.statsScroller}>
+                <View>
+                  <View style={styles.tableHead}>
+                    <Text style={[styles.headText, styles.clubColumn]}>Club</Text>
+                    {(['P', 'W', 'D', 'L', 'GF', 'GA', 'GD'] as const).map((label) => <Text key={label} style={[styles.headText, styles.statColumn]}>{label}</Text>)}
+                  </View>
+                  {standings.map((row) => {
+                    const favourite = row.teamId != null && row.teamId === profile.data?.favouriteClubId;
+                    return (
+                      <View key={row.teamId ?? row.team} style={[styles.tableRow, favourite && styles.tableRowFavourite]}>
+                        <View style={styles.clubColumnContent}>
+                          <Text style={styles.position}>{row.position}</Text>
+                          <Crest name={row.team} url={row.crestUrl} size={24} />
+                          <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
+                          {favourite ? <Ionicons name="star" size={13} color="#C59425" /> : null}
+                        </View>
+                        {[row.played, row.won, row.drawn, row.lost, row.goalsFor, row.goalsAgainst, row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference].map((value, index) => (
+                          <Text key={index} style={styles.statValue}>{value}</Text>
+                        ))}
+                      </View>
+                    );
+                  })}
+                </View>
+              </ScrollView>
+              <View style={styles.fixedPoints}>
+                <View style={[styles.tableHead, styles.fixedPointsHead]}><Text style={[styles.headText, styles.pointsColumn]}>Pts</Text></View>
+                {standings.map((row) => {
+                  const favourite = row.teamId != null && row.teamId === profile.data?.favouriteClubId;
+                  return <View key={row.teamId ?? row.team} style={[styles.fixedPointsRow, favourite && styles.tableRowFavourite]}><Text style={styles.pointsValue}>{row.points}</Text></View>;
+                })}
               </View>
-            ))}
+            </View>
           </View>
         ) : section === 'Teams' ? (
           teams.length ? (
@@ -250,18 +266,27 @@ const styles = StyleSheet.create({
   filterText: { fontFamily: Fonts.bodyMedium, fontSize: 13, color: Brand.ink },
   filterTextActive: { fontFamily: Fonts.bodyBold },
   table: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, overflow: 'hidden', ...Shadow },
-  tableHead: { minHeight: 46, backgroundColor: '#F5F6F7', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderBottomWidth: 1, borderColor: Brand.line },
+  standingsTable: { flexDirection: 'row' },
+  statsScroller: { flex: 1 },
+  tableHead: { height: 46, backgroundColor: '#F5F6F7', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, borderBottomWidth: 1, borderColor: Brand.line },
   headText: { fontFamily: Fonts.bodySemi, color: Brand.inkSoft, fontSize: 12 },
-  clubCell: { flex: 1 },
+  clubColumn: { width: 158 },
+  clubColumnContent: { width: 158, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
+  statColumn: { width: 46, textAlign: 'center' },
+  statValue: { width: 46, textAlign: 'center', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 12 },
+  fixedPoints: { width: 52, borderLeftWidth: 1, borderColor: Brand.line, backgroundColor: '#FFFFFF' },
+  fixedPointsHead: { justifyContent: 'center', backgroundColor: '#F0F6F2' },
+  pointsColumn: { width: 40, textAlign: 'center', color: Brand.greenText },
+  fixedPointsRow: { height: 58, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderColor: '#E7E9EA' },
+  pointsValue: { fontFamily: Fonts.bodyBold, color: '#087C3A', fontSize: 13 },
   teamFormHeading: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Brand.greenText, marginBottom: 10 },
   teamFormHint: { fontFamily: Fonts.body, letterSpacing: 0, color: Brand.muted },
   teamSearch: { minHeight: 48, flexDirection: 'row', alignItems: 'center', gap: 9, paddingHorizontal: 13, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, backgroundColor: '#FFFFFF', marginBottom: 16 },
   teamSearchInput: { flex: 1, minWidth: 0, paddingVertical: 10, fontFamily: Fonts.body, color: Brand.ink, fontSize: 14 },
-  smallCell: { width: 33, textAlign: 'right', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 11 },
-  tableRow: { minHeight: 58, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 9, borderBottomWidth: 1, borderColor: '#E7E9EA' },
+  tableRow: { height: 58, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, borderBottomWidth: 1, borderColor: '#E7E9EA' },
   tableRowFavourite: { backgroundColor: '#FFF6DF', borderLeftWidth: 4, borderLeftColor: '#D4A338' },
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
-  clubName: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
+  clubName: { flex: 1, minWidth: 0, fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
   teamCard: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, backgroundColor: '#FFFFFF', marginBottom: 9, overflow: 'hidden', ...Shadow },
   teamCardHeader: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
   teamRowInfo: { flex: 1, minWidth: 0 },
