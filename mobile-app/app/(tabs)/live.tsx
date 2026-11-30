@@ -41,13 +41,17 @@ async function loadFixtures() {
   ]);
   const datedFixtures = fixtures.filter((fixture) => fixture.kickoffUtc);
   const weeks = gameweeks
-    .map((week) => ({
-      ...week,
-      fixtures: datedFixtures.filter((fixture) => {
-        const day = dayKey(fixture.kickoffUtc!);
-        return day >= week.startDate && day <= week.endDate;
-      }),
-    }))
+    .map((week) => {
+      const assignedFixtures = week.fixtureIds == null ? null : new Set(week.fixtureIds);
+      return {
+        ...week,
+        fixtures: datedFixtures.filter((fixture) => {
+          if (assignedFixtures) return assignedFixtures.has(fixture.id);
+          const day = dayKey(fixture.kickoffUtc!);
+          return day >= week.startDate && day <= week.endDate;
+        }),
+      };
+    })
     .filter((week) => week.fixtures.length > 0)
     .sort((a, b) => (a.number ?? Number.MAX_SAFE_INTEGER) - (b.number ?? Number.MAX_SAFE_INTEGER));
   return { weeks, teams: buildTeamLookup(teams) };

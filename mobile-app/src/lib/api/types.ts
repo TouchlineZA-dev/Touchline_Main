@@ -59,6 +59,7 @@ export interface Gameweek {
   readyToScore: boolean;
   number: number | null;
   deadline: string | null;
+  fixtureIds?: number[] | null;
 }
 
 export interface Me {
