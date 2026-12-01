@@ -370,6 +370,9 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
   const [saving, setSaving] = useState(false);
   const [transferQuote, setTransferQuote] = useState<TransferQuote | null>(null);
   const hasExistingSquad = players.length === 15;
+  // Let first-time managers prepare a local draft while gameweek results are pending.
+  // The API save remains unavailable until the gameweek window opens.
+  const canBuildDraft = canEdit || !hasExistingSquad;
 
   const [def, mid, att] = formation.split('-').map(Number);
   const byPos = (pos: Position) => starters.filter((p) => p.position === pos);
@@ -391,7 +394,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
   ];
 
   const choosePlayer = (player: ApiPlayer) => {
-    if (!canEdit) return;
+    if (!canBuildDraft) return;
     if (!target) return;
     const remaining = draftPlayers.filter((picked) => picked.playerId !== target.replacingId);
     const positionCount = remaining.filter((picked) => picked.position === player.position).length;
@@ -547,7 +550,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
         </TouchableOpacity>
         <View style={styles.squadProgress}><Text style={styles.progressCount}>{draftPlayers.length}/15</Text><Text style={styles.progressBank}>{`R${budgetLeft.toFixed(1)}m left`}</Text></View>
         <View style={{ zIndex: 10 }}>
-          <TouchableOpacity style={[styles.formationSelect, !canEdit && styles.disabledButton]} disabled={!canEdit} onPress={() => setMenuOpen((o) => !o)}>
+          <TouchableOpacity style={[styles.formationSelect, !canBuildDraft && styles.disabledButton]} disabled={!canBuildDraft} onPress={() => setMenuOpen((o) => !o)}>
             <Text style={styles.formationText}>{menuOpen ? 'Formations' : formation}</Text>
             <Ionicons name={menuOpen ? 'chevron-up' : 'chevron-down'} size={14} color={Brand.ink} />
           </TouchableOpacity>
@@ -570,6 +573,16 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
           ) : null}
         </View>
       </View>
+      {!canEdit ? (
+        <View style={styles.lockedNotice}>
+          <Ionicons name="time-outline" size={16} color="#795A17" />
+          <Text style={styles.lockedNoticeText}>
+            {hasExistingSquad
+              ? 'Squad changes are locked until the previous gameweek is settled.'
+              : 'You can build a draft now. Saving opens after the previous gameweek results are confirmed.'}
+          </Text>
+        </View>
+      ) : null}
 
       {/* Pitch */}
       <View style={styles.pitch}>
@@ -601,7 +614,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
                   <PlayerSlot key={i} player={inPos[i]} opponent={nextOpponent(inPos[i], fixtures.data?.fixtures ?? [])} captainMode={captainMode} onPress={() => {
                     const player = inPos[i];
                     if (player && captainMode) { assignCaptain(player); return; }
-                    if (!canEdit) { setFeedback('This gameweek is locked. Changes reopen for the next gameweek before its first match.'); return; }
+                    if (!canBuildDraft) { setFeedback('This gameweek is locked. Changes reopen after the previous gameweek is settled.'); return; }
                     setTarget({ position: pos, starter: true, benchOrder: null, replacingId: player?.playerId ?? null });
                     setFeedback('');
                   }} />
@@ -619,7 +632,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
           <PlayerSlot key={i} player={bench[i]} opponent={nextOpponent(bench[i], fixtures.data?.fixtures ?? [])} captainMode={captainMode} onPress={() => {
             const player = bench[i];
             if (player && captainMode) { assignCaptain(player); return; }
-            if (!canEdit) { setFeedback('This gameweek is locked. Changes reopen for the next gameweek before its first match.'); return; }
+            if (!canBuildDraft) { setFeedback('This gameweek is locked. Changes reopen after the previous gameweek is settled.'); return; }
             setTarget({ position: null, starter: false, benchOrder: i, replacingId: player?.playerId ?? null });
             setFeedback('');
           }} />
@@ -628,14 +641,13 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
 
       <View style={styles.builderFooter}>
         <View style={styles.captainActions}>
-          <TouchableOpacity style={[styles.roleButton, captainMode === 'captain' && styles.roleButtonActive, !canEdit && styles.disabledButton]} disabled={!canEdit} onPress={() => setCaptainMode(captainMode === 'captain' ? null : 'captain')}><Text style={styles.roleButtonText}>Set captain</Text></TouchableOpacity>
-          <TouchableOpacity style={[styles.roleButton, captainMode === 'vice' && styles.roleButtonActive, !canEdit && styles.disabledButton]} disabled={!canEdit} onPress={() => setCaptainMode(captainMode === 'vice' ? null : 'vice')}><Text style={styles.roleButtonText}>Set vice</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.roleButton, captainMode === 'captain' && styles.roleButtonActive, !canBuildDraft && styles.disabledButton]} disabled={!canBuildDraft} onPress={() => setCaptainMode(captainMode === 'captain' ? null : 'captain')}><Text style={styles.roleButtonText}>Set captain</Text></TouchableOpacity>
+          <TouchableOpacity style={[styles.roleButton, captainMode === 'vice' && styles.roleButtonActive, !canBuildDraft && styles.disabledButton]} disabled={!canBuildDraft} onPress={() => setCaptainMode(captainMode === 'vice' ? null : 'vice')}><Text style={styles.roleButtonText}>Set vice</Text></TouchableOpacity>
         </View>
         <TouchableOpacity style={[styles.saveButton, (saving || !canEdit) && styles.disabledButton]} onPress={save} disabled={saving || !canEdit}>
           {saving ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.saveButtonText}>{hasExistingSquad ? (transferQuote ? 'Confirm Transfers' : 'Save Changes') : 'Save Squad'}</Text><Ionicons name="checkmark-circle" size={19} color="#FFFFFF" /></>}
         </TouchableOpacity>
         {gameweekId && gameweek != null ? <Text style={styles.pitchHint}>Gameweek {gameweek} · Changes lock at the deadline before its first match.</Text> : null}
-        {!canEdit ? <Text style={styles.builderFeedback}>Changes open after the previous gameweek’s matches are finished.</Text> : null}
         {feedback ? <Text style={styles.builderFeedback}>{feedback}</Text> : <Text style={styles.pitchHint}>{hasExistingSquad ? 'Tap a shirt to request a transfer. Changes are saved to this gameweek.' : 'Tap an empty shirt to pick a player and build your squad.'}</Text>}
       </View>
 
@@ -1066,6 +1078,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     zIndex: 10,
   },
+  lockedNotice: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 14, marginBottom: 8, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10, backgroundColor: '#FFF2CE', borderWidth: 1, borderColor: '#E8D092' },
+  lockedNoticeText: { flex: 1, fontFamily: Fonts.bodySemi, color: '#684E17', fontSize: 11 },
   squadProgress: { alignItems: 'center', minWidth: 124, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 12, backgroundColor: '#183B31' },
   progressCount: { fontFamily: Fonts.bodyBold, color: '#FFFFFF', fontSize: 13 },
   progressBank: { fontFamily: Fonts.bodySemi, color: '#EBC96A', fontSize: 10, marginTop: 1 },
