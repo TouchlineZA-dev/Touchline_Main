@@ -31,7 +31,7 @@ export default function TableScreen() {
   const [expandedTeamId, setExpandedTeamId] = useState<number | null>(null);
   const [teamSearch, setTeamSearch] = useState('');
   const rankings = useApi(() => api.getPlayerRankings(), []);
-  const standingsContentWidth = Math.max(480, windowWidth - 36 - 52 - 2);
+  const standingsContentWidth = Math.max(480, windowWidth - 36 - 52 - 132 - 2);
   const clubColumnWidth = Math.round(standingsContentWidth * 0.34);
   const statColumnWidth = (standingsContentWidth - clubColumnWidth) / 7;
   const teams = data?.teams ?? [];
@@ -148,6 +148,13 @@ export default function TableScreen() {
                 {standings.map((row) => {
                   const favourite = row.teamId != null && row.teamId === profile.data?.favouriteClubId;
                   return <View key={row.teamId ?? row.team} style={[styles.fixedPointsRow, favourite && styles.tableRowFavourite]}><Text style={styles.pointsValue}>{row.points}</Text></View>;
+                })}
+              </View>
+              <View style={styles.fixedForm}>
+                <View style={[styles.tableHead, styles.fixedFormHead]}><Text style={[styles.headText, styles.formColumn]}>Last 5</Text></View>
+                {standings.map((row) => {
+                  const favourite = row.teamId != null && row.teamId === profile.data?.favouriteClubId;
+                  return <View key={row.teamId ?? row.team} style={[styles.fixedFormRow, favourite && styles.tableRowFavourite]}><TeamForm form={row.teamId == null ? [] : formByTeam.get(row.teamId) ?? []} /></View>;
                 })}
               </View>
             </View>
@@ -285,6 +292,10 @@ const styles = StyleSheet.create({
   fixedPointsHead: { justifyContent: 'center', backgroundColor: '#F0F6F2' },
   pointsColumn: { width: 40, textAlign: 'center', color: Brand.greenText },
   fixedPointsRow: { height: 58, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderColor: '#E7E9EA' },
+  fixedForm: { width: 132, borderLeftWidth: 1, borderColor: Brand.line, backgroundColor: '#FFFFFF' },
+  fixedFormHead: { justifyContent: 'center', paddingHorizontal: 4, backgroundColor: '#F5F6F7' },
+  formColumn: { width: '100%', textAlign: 'center' },
+  fixedFormRow: { height: 58, alignItems: 'center', justifyContent: 'center', borderBottomWidth: 1, borderColor: '#E7E9EA', paddingHorizontal: 3 },
   pointsValue: { fontFamily: Fonts.bodyBold, color: '#087C3A', fontSize: 13 },
   teamFormHeading: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Brand.greenText, marginBottom: 10 },
   teamFormHint: { fontFamily: Fonts.body, letterSpacing: 0, color: Brand.muted },
