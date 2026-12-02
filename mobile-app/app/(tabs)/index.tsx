@@ -60,13 +60,6 @@ export default function DashboardScreen() {
             <Text style={styles.heroTitle}>{snapshot.data.team.name}</Text>
             <Text style={styles.heroLink}>View your squad  ›</Text>
           </TouchableOpacity>
-        ) : user ? (
-          <TouchableOpacity style={styles.emptyFantasyHero} onPress={() => router.push('/squad')}>
-            <Text style={styles.heroLabel}>YOUR TOUCHLINE</Text>
-            <Text style={styles.heroTitleEmpty}>Your PSL fantasy season starts here</Text>
-            <Text style={styles.heroCopyFantasy}>Create your fantasy team, pick your players and start competing with friends.</Text>
-            <Text style={styles.heroCtaFantasy}>Create your fantasy team  ›</Text>
-          </TouchableOpacity>
         ) : null}
 
         {snapshot.data?.latestPoints ? (
@@ -82,13 +75,6 @@ export default function DashboardScreen() {
 
         <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Live football</Text><TouchableOpacity onPress={() => router.push('/live')}><Text style={styles.link}>Matches ›</Text></TouchableOpacity></View>
         {fixtures.loading ? <Text style={styles.muted}>Loading match data…</Text> : fixtures.error ? <Text style={styles.muted}>Match information is temporarily unavailable.</Text> : upcoming ? <FixtureCard fixture={upcoming} /> : <Text style={styles.muted}>No upcoming matches are listed.</Text>}
-
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Your fantasy team</Text></View>
-        <View style={styles.actionsRow}>
-          <Action label={snapshot.data?.squad?.players?.length === 15 ? 'View squad' : snapshot.data ? 'Pick squad' : 'Create team'} primary onPress={() => user ? router.push('/squad') : router.push('/modal')} />
-          <Action label="Transfers" onPress={() => router.push('/squad')} />
-          <Action label="Leagues" onPress={() => router.push('/leagues')} />
-        </View>
 
         <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Newsroom</Text></View>
         <View style={styles.newsTabs}>
@@ -123,10 +109,6 @@ function StatCard({ label, value }: { label: string; value: string }) {
   return <View style={styles.statCard}><Text style={styles.muted}>{label}</Text><Text style={styles.statValue}>{value}</Text></View>;
 }
 
-function Action({ label, primary, onPress }: { label: string; primary?: boolean; onPress: () => void }) {
-  return <TouchableOpacity style={[styles.action, primary && styles.actionPrimary]} onPress={onPress}><Text style={[styles.actionText, primary && styles.actionTextPrimary]}>{label}</Text></TouchableOpacity>;
-}
-
 function FixtureCard({ fixture }: { fixture: ApiFixture }) {
   const started = fixture.status === 'Live' || fixture.status === 'Finished';
   const time = fixture.kickoffUtc ? `${formatDayHeader(fixture.kickoffUtc)} · ${formatKickoffTime(fixture.kickoffUtc)}` : 'Kickoff TBC';
@@ -139,14 +121,10 @@ const styles = StyleSheet.create({
   pageTitle: { fontFamily: Fonts.headingBold, fontSize: 34, lineHeight: 40, color: Brand.ink, marginBottom: 16 },
   hero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#116B3C', justifyContent: 'flex-end', marginBottom: 12, ...Shadow },
   emptyHero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#E9F7EE', justifyContent: 'center', marginBottom: 12, ...Shadow },
-  emptyFantasyHero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#116B3C', justifyContent: 'center', marginBottom: 12, ...Shadow },
   heroLabel: { color: '#B8F0CB', fontFamily: Fonts.bodySemi, fontSize: 13, marginBottom: 8 },
   heroTitle: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 28 },
-  heroTitleEmpty: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 24, lineHeight: 30 },
   heroCopy: { color: '#42554A', fontFamily: Fonts.body, fontSize: 14, marginTop: 6, maxWidth: 270 },
   heroCta: { color: '#087C3A', fontFamily: Fonts.bodyBold, fontSize: 15, marginTop: 12 },
-  heroCopyFantasy: { color: '#D3EFDD', fontFamily: Fonts.body, fontSize: 14, marginTop: 6, maxWidth: 300 },
-  heroCtaFantasy: { color: '#B8F0CB', fontFamily: Fonts.bodySemi, fontSize: 15, marginTop: 12 },
   heroLink: { color: '#C8F7D8', fontFamily: Fonts.bodySemi, marginTop: 8 },
   dataIssue: { padding: 18, borderRadius: 14, backgroundColor: '#FFF8E8', borderColor: '#F0DDB0', borderWidth: 1, marginBottom: 12 },
   issueTitle: { fontFamily: Fonts.bodyBold, fontSize: 16, color: Brand.ink },
@@ -164,11 +142,6 @@ const styles = StyleSheet.create({
   fixtureCard: { minHeight: 70, borderWidth: 1, borderColor: Brand.line, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   fixtureNames: { flex: 1 },
   fixtureTitle: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 14 },
-  actionsRow: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  actionPrimary: { backgroundColor: '#9EF2C0', borderColor: '#8CE7B1' },
-  actionText: { fontFamily: Fonts.bodySemi, fontSize: 12, color: Brand.ink },
-  actionTextPrimary: { color: '#075F30' },
   story: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderColor: '#E8ECE9' },
   storyImage: { width: 60, height: 60, borderRadius: 10, backgroundColor: '#E6F5EB' },
   storyImageFallback: { width: 60, height: 60, borderRadius: 10, backgroundColor: '#E6F5EB', alignItems: 'center', justifyContent: 'center' },
