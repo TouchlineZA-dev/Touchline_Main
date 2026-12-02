@@ -230,11 +230,16 @@ function TeamRow({ team, form, players, expanded, onPress }: { team: ApiTeam; fo
 }
 
 function TeamForm({ form }: { form: Array<'W' | 'D' | 'L'> }) {
+  const slots: Array<'W' | 'D' | 'L' | null> = [...Array(Math.max(0, 5 - form.length)).fill(null), ...form.slice(-5)];
   return (
-    <View accessibilityLabel={`Last five results: ${form.length ? form.join(', ') : 'no completed matches'}`} style={styles.formRow}>
-      {form.map((result, index) => (
-        <View key={`${result}-${index}`} style={[styles.formDot, result === 'W' ? styles.formWin : result === 'D' ? styles.formDraw : styles.formLoss]}>
-          <Text style={styles.formLetter}>{result}</Text>
+    <View accessibilityLabel={`Last five results, oldest first: ${form.length ? form.join(', ') : 'no completed matches'}`} style={styles.formRow}>
+      {slots.map((result, index) => (
+        <View key={`${result ?? 'empty'}-${index}`} style={[
+          styles.formDot,
+          result === 'W' ? styles.formWin : result === 'D' ? styles.formDraw : result === 'L' ? styles.formLoss : styles.formPending,
+          index === slots.length - 1 && form.length > 0 && styles.formLatest,
+        ]}>
+          <Ionicons name={result === 'W' ? 'checkmark' : result === 'L' ? 'close' : result === 'D' ? 'remove' : 'remove'} size={13} color="#FFFFFF" />
         </View>
       ))}
     </View>
@@ -288,17 +293,18 @@ const styles = StyleSheet.create({
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
   clubName: { flex: 1, minWidth: 0, fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
   teamCard: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, backgroundColor: '#FFFFFF', marginBottom: 9, overflow: 'hidden', ...Shadow },
-  teamCardHeader: { minHeight: 72, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  teamCardHeader: { minHeight: 84, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 12, paddingVertical: 12 },
   teamRowInfo: { flex: 1, minWidth: 0 },
   squadList: { paddingHorizontal: 12, paddingTop: 11, paddingBottom: 4, backgroundColor: '#F7FAF8', borderTopWidth: 1, borderColor: Brand.line },
   squadHeading: { fontFamily: Fonts.bodyBold, fontSize: 11, letterSpacing: 1, color: Brand.greenText, marginBottom: 9 },
   noSquad: { fontFamily: Fonts.body, fontSize: 12, color: Brand.muted, marginBottom: 12 },
-  formRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 3, minHeight: 15 },
-  formDot: { width: 14, height: 14, borderRadius: 4, alignItems: 'center', justifyContent: 'center' },
-  formWin: { backgroundColor: '#DDF5E5' },
-  formDraw: { backgroundColor: '#FFF0C7' },
-  formLoss: { backgroundColor: '#FBE1E0' },
-  formLetter: { fontFamily: Fonts.bodyBold, fontSize: 8, color: Brand.ink },
+  formRow: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 7, minHeight: 22 },
+  formDot: { width: 20, height: 20, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  formWin: { backgroundColor: '#27A957' },
+  formDraw: { backgroundColor: '#8E8F99' },
+  formLoss: { backgroundColor: '#ED493F' },
+  formPending: { backgroundColor: '#B6B5BE' },
+  formLatest: { borderWidth: 1.5, borderColor: '#FFFFFF', width: 23, height: 23, marginHorizontal: -1.5, elevation: 2 },
   points: { color: '#087C3A', fontFamily: Fonts.bodyBold },
   leaderboardSeason: { fontFamily: Fonts.bodyMedium, color: Brand.muted, fontSize: 12, marginBottom: 10 },
   leaderRow: { minHeight: 64, flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 12, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, marginBottom: 8, backgroundColor: '#FFFFFF', ...Shadow },
