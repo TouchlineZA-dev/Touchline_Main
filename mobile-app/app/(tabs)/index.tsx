@@ -61,10 +61,11 @@ export default function DashboardScreen() {
             <Text style={styles.heroLink}>View your squad  ›</Text>
           </TouchableOpacity>
         ) : user ? (
-          <TouchableOpacity style={styles.emptyHero} onPress={() => router.push('/squad')}>
-            <Text style={styles.heroTitleEmpty}>Your PSL fantasy season starts here</Text>
-            <Text style={styles.heroCopy}>Create your fantasy team, pick your players and start competing with friends.</Text>
-            <Text style={styles.heroCta}>Create your fantasy team  ›</Text>
+          <TouchableOpacity style={styles.emptyFantasyHero} onPress={() => router.push('/squad')}>
+            <Text style={styles.heroLabel}>YOUR FANTASY TEAM</Text>
+            <Text style={styles.heroTitleEmpty}>Build your PSL fantasy team</Text>
+            <Text style={styles.heroCopyFantasy}>Pick your players and compete with friends this season.</Text>
+            <Text style={styles.heroCtaFantasy}>Create your fantasy team  ›</Text>
           </TouchableOpacity>
         ) : null}
 
@@ -138,11 +139,14 @@ const styles = StyleSheet.create({
   pageTitle: { fontFamily: Fonts.headingBold, fontSize: 34, lineHeight: 40, color: Brand.ink, marginBottom: 16 },
   hero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#116B3C', justifyContent: 'flex-end', marginBottom: 12, ...Shadow },
   emptyHero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#E9F7EE', justifyContent: 'center', marginBottom: 12, ...Shadow },
+  emptyFantasyHero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#116B3C', justifyContent: 'center', marginBottom: 12, ...Shadow },
   heroLabel: { color: '#B8F0CB', fontFamily: Fonts.bodySemi, fontSize: 13, marginBottom: 8 },
   heroTitle: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 28 },
-  heroTitleEmpty: { color: Brand.ink, fontFamily: Fonts.headingBold, fontSize: 24, lineHeight: 30 },
+  heroTitleEmpty: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 24, lineHeight: 30 },
   heroCopy: { color: '#42554A', fontFamily: Fonts.body, fontSize: 14, marginTop: 6, maxWidth: 270 },
   heroCta: { color: '#087C3A', fontFamily: Fonts.bodyBold, fontSize: 15, marginTop: 12 },
+  heroCopyFantasy: { color: '#D3EFDD', fontFamily: Fonts.body, fontSize: 14, marginTop: 6, maxWidth: 300 },
+  heroCtaFantasy: { color: '#B8F0CB', fontFamily: Fonts.bodySemi, fontSize: 15, marginTop: 12 },
   heroLink: { color: '#C8F7D8', fontFamily: Fonts.bodySemi, marginTop: 8 },
   dataIssue: { padding: 18, borderRadius: 14, backgroundColor: '#FFF8E8', borderColor: '#F0DDB0', borderWidth: 1, marginBottom: 12 },
   issueTitle: { fontFamily: Fonts.bodyBold, fontSize: 16, color: Brand.ink },
