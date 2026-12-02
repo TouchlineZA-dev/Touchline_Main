@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, useWindowDimensions, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
 import { ScreenState } from '@/src/components/ScreenState';
@@ -21,6 +21,7 @@ async function loadStats() {
 }
 
 export default function TableScreen() {
+  const { width: windowWidth } = useWindowDimensions();
   const { user } = useAuth();
   const { data, error, loading, reload } = useApi(loadStats, []);
   const profile = useApi(() => user ? api.getMe() : Promise.resolve(null), [user?.id]);
@@ -30,6 +31,9 @@ export default function TableScreen() {
   const [expandedTeamId, setExpandedTeamId] = useState<number | null>(null);
   const [teamSearch, setTeamSearch] = useState('');
   const rankings = useApi(() => api.getPlayerRankings(), []);
+  const standingsContentWidth = Math.max(480, windowWidth - 36 - 52 - 2);
+  const clubColumnWidth = Math.round(standingsContentWidth * 0.34);
+  const statColumnWidth = (standingsContentWidth - clubColumnWidth) / 7;
   const teams = data?.teams ?? [];
   const players = data?.players ?? [];
   const filteredTeams = teams.filter((team) => {
@@ -114,25 +118,25 @@ export default function TableScreen() {
           <ScreenState type="error" light message={error.message} onRetry={reload} />
         ) : section === 'Standings' ? (
           <View style={styles.table}>
-            <View style={styles.standingsTable}>
+              <View style={styles.standingsTable}>
               <ScrollView horizontal showsHorizontalScrollIndicator nestedScrollEnabled style={styles.statsScroller}>
-                <View>
-                  <View style={styles.tableHead}>
-                    <Text style={[styles.headText, styles.clubColumn]}>Club</Text>
-                    {(['P', 'W', 'D', 'L', 'GF', 'GA', 'GD'] as const).map((label) => <Text key={label} style={[styles.headText, styles.statColumn]}>{label}</Text>)}
+                <View style={{ width: standingsContentWidth }}>
+                  <View style={[styles.tableHead, { width: standingsContentWidth }]}>
+                    <Text style={[styles.headText, { width: clubColumnWidth }]}>Club</Text>
+                    {(['P', 'W', 'D', 'L', 'GF', 'GA', 'GD'] as const).map((label) => <Text key={label} style={[styles.headText, { width: statColumnWidth, textAlign: 'center' }]}>{label}</Text>)}
                   </View>
                   {standings.map((row) => {
                     const favourite = row.teamId != null && row.teamId === profile.data?.favouriteClubId;
                     return (
-                      <View key={row.teamId ?? row.team} style={[styles.tableRow, favourite && styles.tableRowFavourite]}>
-                        <View style={styles.clubColumnContent}>
+                      <View key={row.teamId ?? row.team} style={[styles.tableRow, { width: standingsContentWidth }, favourite && styles.tableRowFavourite]}>
+                        <View style={[styles.clubColumnContent, { width: clubColumnWidth }]}>
                           <Text style={styles.position}>{row.position}</Text>
                           <Crest name={row.team} url={row.crestUrl} size={24} />
                           <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
                           {favourite ? <Ionicons name="star" size={13} color="#C59425" /> : null}
                         </View>
                         {[row.played, row.won, row.drawn, row.lost, row.goalsFor, row.goalsAgainst, row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference].map((value, index) => (
-                          <Text key={index} style={styles.statValue}>{value}</Text>
+                          <Text key={index} style={[styles.statValue, { width: statColumnWidth }]}>{value}</Text>
                         ))}
                       </View>
                     );
@@ -270,15 +274,13 @@ const styles = StyleSheet.create({
   filterActive: { backgroundColor: '#9EF2C0' },
   filterText: { fontFamily: Fonts.bodyMedium, fontSize: 13, color: Brand.ink },
   filterTextActive: { fontFamily: Fonts.bodyBold },
-  table: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, overflow: 'hidden', ...Shadow },
-  standingsTable: { flexDirection: 'row' },
+  table: { width: '100%', borderWidth: 1, borderColor: Brand.line, borderRadius: 14, overflow: 'hidden', ...Shadow },
+  standingsTable: { width: '100%', flexDirection: 'row' },
   statsScroller: { flex: 1 },
   tableHead: { height: 46, backgroundColor: '#F5F6F7', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, borderBottomWidth: 1, borderColor: Brand.line },
   headText: { fontFamily: Fonts.bodySemi, color: Brand.inkSoft, fontSize: 12 },
-  clubColumn: { width: 158 },
-  clubColumnContent: { width: 158, flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
-  statColumn: { width: 46, textAlign: 'center' },
-  statValue: { width: 46, textAlign: 'center', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 12 },
+  clubColumnContent: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 2 },
+  statValue: { textAlign: 'center', fontFamily: Fonts.bodyMedium, color: Brand.ink, fontSize: 12 },
   fixedPoints: { width: 52, borderLeftWidth: 1, borderColor: Brand.line, backgroundColor: '#FFFFFF' },
   fixedPointsHead: { justifyContent: 'center', backgroundColor: '#F0F6F2' },
   pointsColumn: { width: 40, textAlign: 'center', color: Brand.greenText },
