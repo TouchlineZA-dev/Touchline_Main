@@ -157,6 +157,20 @@ export interface TeamPoints {
   pointsBeforeHits: number;
   transferCost: number;
   benchPoints: number;
+  players: TeamPointsPlayer[];
+}
+
+export interface TeamPointsPlayer {
+  playerId: number;
+  name: string;
+  position: Position;
+  isStarter: boolean;
+  isCaptain: boolean;
+  isViceCaptain: boolean;
+  multiplier: number;
+  counted: boolean;
+  points: number;
+  contribution: number;
 }
 
 export interface LeagueSummary {

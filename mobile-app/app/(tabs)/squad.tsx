@@ -16,7 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import { api, ApiError } from '@/src/lib/api/client';
 import { useApi } from '@/src/lib/api/useApi';
-import { ApiFixture, ApiPlayer, Position, Snapshot, SquadPlayer, TransferQuote } from '@/src/lib/api/types';
+import { ApiFixture, ApiPlayer, Position, Snapshot, SquadPlayer, TeamPointsPlayer, TransferQuote } from '@/src/lib/api/types';
 import { useAuth } from '@/src/lib/auth/AuthContext';
 import { ScreenState } from '@/src/components/ScreenState';
 import { Jersey } from '@/src/components/Jersey';
@@ -370,6 +370,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
   const [saving, setSaving] = useState(false);
   const [transferQuote, setTransferQuote] = useState<TransferQuote | null>(null);
   const hasExistingSquad = players.length === 15;
+  const [editing, setEditing] = useState(!hasExistingSquad);
   // First-time managers can build and save before prior gameweek settlement; existing
   // squads remain locked until the next transfer window opens.
   const canBuildDraft = canEdit || !hasExistingSquad;
@@ -392,6 +393,16 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
     { pos: 'MID', count: mid },
     { pos: 'ATT', count: att },
   ];
+
+  if (hasExistingSquad && !editing) {
+    return <SavedSquadView
+      players={players}
+      gameweek={gameweek}
+      canEdit={canEdit}
+      onBack={onBack}
+      onEdit={() => setEditing(true)}
+    />;
+  }
 
   const choosePlayer = (player: ApiPlayer) => {
     if (!canBuildDraft) return;
@@ -673,6 +684,185 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
           </View>
         </View>
       </Modal>
+    </View>
+  );
+}
+
+type ViewMode = 'pitch' | 'list';
+
+function SavedSquadView({ players, gameweek, canEdit, onBack, onEdit }: {
+  players: SquadPlayer[];
+  gameweek: number | null;
+  canEdit: boolean;
+  onBack: () => void;
+  onEdit: () => void;
+}) {
+  const points = useApi(async () => {
+    try {
+      return await api.getPoints();
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }, []);
+  const fixtures = useApi(() => api.getFixtures(), []);
+  const playerPool = useApi(() => api.getPlayers().then((result) => result.players), []);
+  const [view, setView] = useState<ViewMode>('pitch');
+
+  const pointRows = points.data?.players ?? [];
+  const displayPlayers: Array<SquadPlayer & { points: number | null; counted: boolean }> = pointRows.length
+    ? pointRows.map((row: TeamPointsPlayer) => {
+      const picked = players.find((player) => player.playerId === row.playerId);
+      const playerData = playerPool.data?.find((player) => player.id === row.playerId);
+      return {
+        playerId: row.playerId,
+        name: row.name || picked?.name || playerData?.name || `Player ${row.playerId}`,
+        position: row.position,
+        clubId: picked?.clubId ?? playerData?.teamId ?? null,
+        club: picked?.club ?? playerData?.team ?? null,
+        price: picked?.price ?? playerData?.price ?? 0,
+        purchasePrice: picked?.purchasePrice ?? null,
+        isStarter: row.isStarter,
+        benchOrder: picked?.benchOrder ?? null,
+        isCaptain: row.isCaptain,
+        isViceCaptain: row.isViceCaptain,
+        noClubYet: (picked?.clubId ?? playerData?.teamId) == null,
+        points: row.counted ? row.contribution : row.points,
+        counted: row.counted,
+      };
+    })
+    : players.map((player) => ({ ...player, points: null, counted: player.isStarter }));
+
+  const starters = displayPlayers.filter((player) => player.isStarter);
+  const bench = displayPlayers.filter((player) => !player.isStarter);
+  const rows = (['GK', 'DEF', 'MID', 'ATT'] as Position[])
+    .map((position) => ({ position, players: starters.filter((player) => player.position === position) }))
+    .filter((row) => row.players.length > 0);
+  const total = points.data?.total;
+  const startingPoints = starters.reduce((sum, player) => sum + (player.points ?? 0), 0);
+  const benchPoints = points.data?.benchPoints ?? bench.reduce((sum, player) => sum + (player.points ?? 0), 0);
+  const displayGameweek = points.data?.gameweek.name ?? (gameweek ? `Gameweek ${gameweek}` : 'Your squad');
+  const refresh = <RefreshControl refreshing={points.loading || fixtures.loading || playerPool.loading} onRefresh={() => {
+    void points.reload(); void fixtures.reload(); void playerPool.reload();
+  }} />;
+
+  return (
+    <View style={styles.pitchScreen}>
+      <TouchlineHeader />
+      <View style={styles.savedToolbar}>
+        <TouchableOpacity onPress={onBack} style={styles.backButton} accessibilityLabel="Back to My Team">
+          <Ionicons name="chevron-back" size={22} color={Brand.ink} />
+        </TouchableOpacity>
+        <View style={styles.savedToolbarTitle}>
+          <Text style={styles.savedGameweek}>{displayGameweek}</Text>
+          <Text style={styles.savedSubheading}>Your fantasy team</Text>
+        </View>
+        <TouchableOpacity
+          onPress={onEdit}
+          disabled={!canEdit}
+          style={[styles.savedEditButton, !canEdit && styles.savedEditButtonDisabled]}
+          accessibilityLabel={canEdit ? 'Edit squad' : 'Squad changes are locked'}
+        >
+          <Ionicons name={canEdit ? 'create-outline' : 'lock-closed-outline'} size={17} color={canEdit ? Brand.greenText : Brand.muted} />
+          <Text style={[styles.savedEditText, !canEdit && styles.savedEditTextDisabled]}>{canEdit ? 'Edit' : 'Locked'}</Text>
+        </TouchableOpacity>
+      </View>
+
+      <ScrollView contentContainerStyle={styles.savedContent} showsVerticalScrollIndicator={false} refreshControl={refresh}>
+        <LinearGradient colors={['#123B33', '#16834B']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.pointsHero}>
+          <View style={styles.pointsHeroTop}>
+            <View>
+              <Text style={styles.pointsHeroLabel}>GAMEWEEK POINTS</Text>
+              <View style={styles.pointsHeroTotalRow}>
+                <Text style={styles.pointsHeroTotal}>{total == null ? '—' : total}</Text>
+                <Text style={styles.pointsHeroUnit}>pts</Text>
+              </View>
+            </View>
+            <View style={[styles.pointsStatus, points.data?.provisional ? styles.pointsStatusLive : styles.pointsStatusFinal]}>
+              <View style={[styles.pointsStatusDot, points.data?.provisional ? styles.pointsStatusDotLive : styles.pointsStatusDotFinal]} />
+              <Text style={styles.pointsStatusText}>{points.data ? (points.data.provisional ? 'PROVISIONAL' : 'FINAL') : 'AWAITING POINTS'}</Text>
+            </View>
+          </View>
+          <View style={styles.pointsHeroDivider} />
+          <View style={styles.pointsQuickStats}>
+            <View style={styles.pointsQuickStat}><Text style={styles.pointsQuickValue}>{points.data ? startingPoints : '—'}</Text><Text style={styles.pointsQuickLabel}>Starting XI</Text></View>
+            <View style={styles.pointsQuickSeparator} />
+            <View style={styles.pointsQuickStat}><Text style={styles.pointsQuickValue}>{points.data ? benchPoints : '—'}</Text><Text style={styles.pointsQuickLabel}>Bench</Text></View>
+            <View style={styles.pointsQuickSeparator} />
+            <View style={styles.pointsQuickStat}><Text style={styles.pointsQuickValue}>{points.data?.transferCost ?? '—'}</Text><Text style={styles.pointsQuickLabel}>Transfer hit</Text></View>
+          </View>
+        </LinearGradient>
+
+        <View style={styles.savedViewToggle} accessibilityRole="tablist">
+          {(['pitch', 'list'] as ViewMode[]).map((mode) => (
+            <TouchableOpacity key={mode} onPress={() => setView(mode)} style={[styles.savedViewTab, view === mode && styles.savedViewTabActive]} accessibilityRole="tab" accessibilityState={{ selected: view === mode }}>
+              <Ionicons name={mode === 'pitch' ? 'football-outline' : 'list-outline'} size={16} color={view === mode ? '#FFFFFF' : Brand.inkSoft} />
+              <Text style={[styles.savedViewTabText, view === mode && styles.savedViewTabTextActive]}>{mode === 'pitch' ? 'Pitch view' : 'List view'}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {view === 'pitch' ? (
+          <>
+            <View style={styles.savedPitch}>
+              <LinearGradient colors={['#137A47', '#159957', '#0C7040']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+              {Array.from({ length: 8 }).map((_, index) => <View key={index} style={[styles.stripe, { backgroundColor: index % 2 ? 'rgba(4,74,43,0.12)' : 'rgba(255,255,255,0.035)' }]} />)}
+              <View pointerEvents="none" style={styles.pitchLines}>
+                <View style={styles.penaltyBox} /><View style={styles.goalBox} /><View style={styles.halfLine} /><View style={styles.centerCircle} />
+              </View>
+              <View style={styles.savedPitchRows}>
+                {rows.map((row) => (
+                  <View key={row.position} style={styles.pitchRow}>
+                    {row.players.map((player) => (
+                      <PointPlayerSlot key={player.playerId} player={player} opponent={nextOpponent(player, fixtures.data?.fixtures ?? [])} />
+                    ))}
+                  </View>
+                ))}
+              </View>
+            </View>
+            <Text style={styles.savedSectionLabel}>BENCH · POINTS SHOWN SEPARATELY</Text>
+            <View style={styles.savedBench}>
+              {bench.map((player) => <PointListRow key={player.playerId} player={player} opponent={nextOpponent(player, fixtures.data?.fixtures ?? [])} bench />)}
+            </View>
+          </>
+        ) : (
+          <View style={styles.savedList}>
+            <Text style={styles.savedSectionLabel}>STARTING XI</Text>
+            {starters.map((player) => <PointListRow key={player.playerId} player={player} opponent={nextOpponent(player, fixtures.data?.fixtures ?? [])} />)}
+            <Text style={[styles.savedSectionLabel, { marginTop: 10 }]}>BENCH</Text>
+            {bench.map((player) => <PointListRow key={player.playerId} player={player} opponent={nextOpponent(player, fixtures.data?.fixtures ?? [])} bench />)}
+          </View>
+        )}
+        {points.error ? <Text style={styles.pointsHint}>Player points are temporarily unavailable. Pull down to refresh.</Text> : !points.data ? <Text style={styles.pointsHint}>Points will appear here when this gameweek’s scoring data is available.</Text> : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+function PointPlayerSlot({ player, opponent }: { player: SquadPlayer & { points: number | null; counted: boolean }; opponent: string | null }) {
+  return (
+    <View style={styles.slotWrap}>
+      <View style={[styles.slot, styles.filledSlot]}>
+        <Jersey club={player.club} size={44} />
+        {player.points != null ? <View style={styles.playerPointsBadge}><Text style={styles.playerPointsText}>{player.points}</Text></View> : null}
+        {player.isCaptain ? <Text style={styles.captainBadge}>C</Text> : null}
+        {player.isViceCaptain ? <Text style={[styles.captainBadge, styles.viceBadge]}>V</Text> : null}
+      </View>
+      <Text style={styles.slotName} numberOfLines={1}>{player.name.trim().split(/\s+/).slice(-1)[0]}</Text>
+      <Text style={styles.slotOpponent} numberOfLines={1}>{opponent ? `vs ${opponent}` : 'vs TBC'}</Text>
+    </View>
+  );
+}
+
+function PointListRow({ player, opponent, bench = false }: { player: SquadPlayer & { points: number | null; counted: boolean }; opponent: string | null; bench?: boolean }) {
+  return (
+    <View style={styles.pointListRow}>
+      <Jersey club={player.club} size={38} />
+      <View style={styles.pointListInfo}>
+        <Text style={styles.pointListName} numberOfLines={1}>{player.name}{player.isCaptain ? ' · Captain' : player.isViceCaptain ? ' · Vice' : ''}</Text>
+        <Text style={styles.pointListMeta}>{bench ? 'Bench' : (player.position === 'ATT' ? 'FWD' : player.position)} · {opponent ? `vs ${opponent}` : 'Opponent TBC'}</Text>
+      </View>
+      <View style={styles.pointListValue}><Text style={styles.pointListPoints}>{player.points ?? '—'}</Text><Text style={styles.pointListPtsLabel}>PTS</Text></View>
     </View>
   );
 }
@@ -1065,6 +1255,54 @@ const styles = StyleSheet.create({
 
   // Pick team
   pitchScreen: { flex: 1, backgroundColor: '#F1F5F3' },
+  savedToolbar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 8 },
+  savedToolbarTitle: { flex: 1, alignItems: 'center' },
+  savedGameweek: { fontFamily: Fonts.headingBold, fontSize: 17, color: Brand.ink },
+  savedSubheading: { fontFamily: Fonts.body, fontSize: 11, color: Brand.muted, marginTop: 1 },
+  savedEditButton: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 7, borderRadius: 10, backgroundColor: '#E3F5E9' },
+  savedEditButtonDisabled: { backgroundColor: '#E8ECE9' },
+  savedEditText: { fontFamily: Fonts.bodySemi, fontSize: 11, color: Brand.greenText },
+  savedEditTextDisabled: { color: Brand.muted },
+  savedContent: { paddingHorizontal: 14, paddingTop: 2, paddingBottom: 24 },
+  pointsHero: { borderRadius: 18, paddingHorizontal: 17, paddingTop: 14, paddingBottom: 12, marginBottom: 12, borderWidth: 1, borderColor: 'rgba(255,255,255,0.28)', ...Shadow },
+  pointsHeroTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  pointsHeroLabel: { color: 'rgba(255,255,255,0.82)', fontFamily: Fonts.bodyBold, fontSize: 10, letterSpacing: 1.1 },
+  pointsHeroTotalRow: { flexDirection: 'row', alignItems: 'baseline', gap: 5, marginTop: 2 },
+  pointsHeroTotal: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 42, lineHeight: 48 },
+  pointsHeroUnit: { color: '#FFFFFF', fontFamily: Fonts.bodySemi, fontSize: 14 },
+  pointsStatus: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 9, paddingVertical: 6, borderRadius: 20, backgroundColor: 'rgba(255,255,255,0.14)' },
+  pointsStatusLive: { backgroundColor: 'rgba(255,255,255,0.16)' },
+  pointsStatusFinal: { backgroundColor: 'rgba(255,255,255,0.16)' },
+  pointsStatusDot: { width: 7, height: 7, borderRadius: 4 },
+  pointsStatusDotLive: { backgroundColor: '#F3C55B' },
+  pointsStatusDotFinal: { backgroundColor: '#91E7B0' },
+  pointsStatusText: { color: '#FFFFFF', fontFamily: Fonts.bodyBold, fontSize: 9, letterSpacing: 0.5 },
+  pointsHeroDivider: { height: 1, backgroundColor: 'rgba(255,255,255,0.26)', marginTop: 9, marginBottom: 8 },
+  pointsQuickStats: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
+  pointsQuickStat: { flex: 1, alignItems: 'center' },
+  pointsQuickValue: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 18 },
+  pointsQuickLabel: { color: 'rgba(255,255,255,0.78)', fontFamily: Fonts.bodyMedium, fontSize: 10, marginTop: 1 },
+  pointsQuickSeparator: { width: 1, height: 28, backgroundColor: 'rgba(255,255,255,0.26)' },
+  savedViewToggle: { flexDirection: 'row', gap: 6, padding: 4, backgroundColor: '#E7EEEA', borderRadius: 12, marginBottom: 11 },
+  savedViewTab: { flex: 1, minHeight: 37, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, borderRadius: 9 },
+  savedViewTabActive: { backgroundColor: '#153E32', ...Shadow },
+  savedViewTabText: { fontFamily: Fonts.bodySemi, fontSize: 12, color: Brand.inkSoft },
+  savedViewTabTextActive: { color: '#FFFFFF' },
+  savedPitch: { position: 'relative', height: 410, overflow: 'hidden', borderRadius: 16, borderWidth: 1, borderColor: 'rgba(255,255,255,0.35)' },
+  savedPitchRows: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, justifyContent: 'space-around', paddingVertical: 8 },
+  playerPointsBadge: { position: 'absolute', top: -1, right: -3, minWidth: 21, height: 20, paddingHorizontal: 4, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3C55B', borderWidth: 1.5, borderColor: '#FFFFFF', elevation: 3 },
+  playerPointsText: { fontFamily: Fonts.bodyBold, fontSize: 9, color: '#17372B' },
+  savedSectionLabel: { fontFamily: Fonts.bodyBold, fontSize: 10, letterSpacing: 1, color: Brand.greenText, marginTop: 12, marginBottom: 7 },
+  savedBench: { padding: 10, borderRadius: 14, backgroundColor: '#E7BD6B', borderWidth: 1, borderColor: '#D9A748' },
+  savedList: { padding: 10, borderRadius: 16, backgroundColor: '#E8F3EC', borderWidth: 1, borderColor: '#D3E7D9' },
+  pointListRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 8, minHeight: 61, marginBottom: 6, borderRadius: 12, backgroundColor: '#FFFFFF', ...Shadow },
+  pointListInfo: { flex: 1, minWidth: 0 },
+  pointListName: { fontFamily: Fonts.bodySemi, fontSize: 12, color: Brand.ink },
+  pointListMeta: { fontFamily: Fonts.body, fontSize: 10, color: Brand.muted, marginTop: 3 },
+  pointListValue: { alignItems: 'center', justifyContent: 'center', minWidth: 39, height: 39, borderRadius: 12, backgroundColor: '#E3F5E9' },
+  pointListPoints: { fontFamily: Fonts.headingBold, color: Brand.greenText, fontSize: 17, lineHeight: 20 },
+  pointListPtsLabel: { fontFamily: Fonts.bodyBold, fontSize: 8, letterSpacing: 0.4, color: Brand.greenText },
+  pointsHint: { fontFamily: Fonts.body, color: Brand.muted, textAlign: 'center', fontSize: 11, marginTop: 12, marginBottom: 8 },
   pitchToolbar: {
     flexDirection: 'row',
     justifyContent: 'space-between',
