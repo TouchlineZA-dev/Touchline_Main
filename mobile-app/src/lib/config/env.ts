@@ -28,8 +28,6 @@ if (isReleaseBuild) {
 
 export const AppConfig = {
   apiBaseUrl: trimSlash(apiBaseUrl),
-  // Keep the separate news service until the ASP.NET API exposes the central news contract.
-  newsApiBaseUrl: trimSlash(process.env.EXPO_PUBLIC_NEWS_API_BASE_URL || `http://${devHost}:3000/api`),
   requestTimeoutMs: 20000,
   supabaseUrl,
   supabaseAnonKey,

@@ -121,9 +121,27 @@ class ApiClient {
 
   // --- News service ---
   getNews(opts: { limit?: number; category?: string } = {}) {
-    const params = new URLSearchParams({ limit: String(opts.limit ?? 20) });
+    const params = new URLSearchParams({ page: '1', pageSize: String(opts.limit ?? 20) });
     if (opts.category) params.set('category', opts.category);
-    return this.request<{ articles: ApiArticle[] }>(`/news?${params}`, { baseUrl: AppConfig.newsApiBaseUrl });
+    return this.request<{
+      articles: Array<{
+        id: string; title: string; summary: string; source: { name: string }; url: string;
+        publishedAtUtc: string | null; imageUrl: string | null; categories: string[];
+        clubs: Array<{ id: number; name: string }>;
+      }>;
+    }>(`/news?${params}`).then(({ articles }) => ({
+      articles: articles.map((article): ApiArticle => ({
+        id: article.id,
+        title: article.title,
+        summary: article.summary,
+        source: article.source?.name ?? 'Touchline',
+        publishedAt: article.publishedAtUtc ?? '',
+        url: article.url,
+        imageUrl: article.imageUrl,
+        category: article.categories?.[0] ?? 'general',
+        teams: article.clubs?.map((club) => club.name) ?? [],
+      })),
+    }));
   }
 
   getClubNews(clubId: number) {
@@ -148,7 +166,14 @@ class ApiClient {
   }
 
   getNewsCategories() {
-    return this.request<{ categories: NewsCategory[] }>('/categories', { baseUrl: AppConfig.newsApiBaseUrl });
+    return this.request<{ categories: Array<{ id: string; name: string; count: number }> }>('/news/categories')
+      .then(({ categories }) => ({
+        categories: categories.map((category): NewsCategory => ({
+          id: category.id,
+          name: category.name,
+          slug: category.id,
+        })),
+      }));
   }
 
   // --- Authenticated endpoints ---
