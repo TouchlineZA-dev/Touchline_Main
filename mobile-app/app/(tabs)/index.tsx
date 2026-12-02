@@ -62,9 +62,9 @@ export default function DashboardScreen() {
           </TouchableOpacity>
         ) : user ? (
           <TouchableOpacity style={styles.emptyFantasyHero} onPress={() => router.push('/squad')}>
-            <Text style={styles.heroLabel}>YOUR FANTASY TEAM</Text>
-            <Text style={styles.heroTitleEmpty}>Build your PSL fantasy team</Text>
-            <Text style={styles.heroCopyFantasy}>Pick your players and compete with friends this season.</Text>
+            <Text style={styles.heroLabel}>YOUR TOUCHLINE</Text>
+            <Text style={styles.heroTitleEmpty}>Your PSL fantasy season starts here</Text>
+            <Text style={styles.heroCopyFantasy}>Create your fantasy team, pick your players and start competing with friends.</Text>
             <Text style={styles.heroCtaFantasy}>Create your fantasy team  ›</Text>
           </TouchableOpacity>
         ) : null}
