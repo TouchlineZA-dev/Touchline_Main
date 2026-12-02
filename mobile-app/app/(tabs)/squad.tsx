@@ -822,7 +822,7 @@ function SavedSquadView({ players, gameweek, canEdit, onBack, onEdit }: {
             </View>
             <Text style={styles.savedSectionLabel}>BENCH · POINTS SHOWN SEPARATELY</Text>
             <View style={styles.savedBench}>
-              {bench.map((player) => <PointListRow key={player.playerId} player={player} opponent={nextOpponent(player, fixtures.data?.fixtures ?? [])} bench />)}
+              {bench.map((player) => <PointPlayerSlot key={player.playerId} player={player} opponent={nextOpponent(player, fixtures.data?.fixtures ?? [])} />)}
             </View>
           </>
         ) : (
@@ -1293,7 +1293,7 @@ const styles = StyleSheet.create({
   playerPointsBadge: { position: 'absolute', top: -1, right: -3, minWidth: 21, height: 20, paddingHorizontal: 4, borderRadius: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: '#F3C55B', borderWidth: 1.5, borderColor: '#FFFFFF', elevation: 3 },
   playerPointsText: { fontFamily: Fonts.bodyBold, fontSize: 9, color: '#17372B' },
   savedSectionLabel: { fontFamily: Fonts.bodyBold, fontSize: 10, letterSpacing: 1, color: Brand.greenText, marginTop: 12, marginBottom: 7 },
-  savedBench: { padding: 10, borderRadius: 14, backgroundColor: '#E7BD6B', borderWidth: 1, borderColor: '#D9A748' },
+  savedBench: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', paddingHorizontal: 3, paddingVertical: 10, borderRadius: 14, backgroundColor: '#E7BD6B', borderWidth: 1, borderColor: '#D9A748' },
   savedList: { padding: 10, borderRadius: 16, backgroundColor: '#E8F3EC', borderWidth: 1, borderColor: '#D3E7D9' },
   pointListRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 10, paddingVertical: 8, minHeight: 61, marginBottom: 6, borderRadius: 12, backgroundColor: '#FFFFFF', ...Shadow },
   pointListInfo: { flex: 1, minWidth: 0 },
