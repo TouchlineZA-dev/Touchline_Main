@@ -94,14 +94,20 @@ export default function TableScreen() {
         </View>
 
         {section === 'Standings' ? (
-          <View style={styles.filters}>
-            <Text style={styles.season}>{data?.season.name ?? 'Season'}</Text>
-            {(['Overall', 'Home', 'Away'] as Venue[]).map((item) => (
-              <TouchableOpacity key={item} onPress={() => setVenue(item)} style={[styles.filter, venue === item && styles.filterActive]}>
-                <Text style={[styles.filterText, venue === item && styles.filterTextActive]}>{item}</Text>
-              </TouchableOpacity>
-            ))}
-          </View>
+          <>
+            <View style={styles.filters}>
+              <Text style={styles.season}>{data?.season.name ?? 'Season'}</Text>
+              {(['Overall', 'Home', 'Away'] as Venue[]).map((item) => (
+                <TouchableOpacity key={item} onPress={() => setVenue(item)} style={[styles.filter, venue === item && styles.filterActive]}>
+                  <Text style={[styles.filterText, venue === item && styles.filterTextActive]}>{item}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+            <View style={styles.zoneLegend}>
+              <View style={styles.zoneLegendItem}><View style={[styles.zoneSwatch, styles.championsZone]} /><Text style={styles.zoneLegendText}>CAF Champions League · Top 2</Text></View>
+              <View style={styles.zoneLegendItem}><View style={[styles.zoneSwatch, styles.relegationZone]} /><Text style={styles.zoneLegendText}>Relegation · 16th</Text></View>
+            </View>
+          </>
         ) : null}
 
         {section === 'Players' ? (
@@ -128,7 +134,7 @@ export default function TableScreen() {
                   {standings.map((row) => {
                     const favourite = row.teamId != null && row.teamId === profile.data?.favouriteClubId;
                     return (
-                      <View key={row.teamId ?? row.team} style={[styles.tableRow, { width: standingsContentWidth }, favourite && styles.tableRowFavourite]}>
+                      <View key={row.teamId ?? row.team} style={[styles.tableRow, { width: standingsContentWidth }, favourite && styles.tableRowFavourite, row.position <= 2 && styles.championsZone, row.position === 16 && styles.relegationZone]}>
                         <View style={[styles.clubColumnContent, { width: clubColumnWidth }]}>
                           <Text style={styles.position}>{row.position}</Text>
                           <Crest name={row.team} url={row.crestUrl} size={24} />
@@ -276,6 +282,10 @@ const styles = StyleSheet.create({
   playerViewText: { fontFamily: Fonts.bodyMedium, fontSize: 12, color: '#43584C' },
   playerViewTextActive: { color: '#FFFFFF', fontFamily: Fonts.bodyBold },
   filters: { flexDirection: 'row', alignItems: 'center', gap: 7, marginBottom: 14, flexWrap: 'wrap' },
+  zoneLegend: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: -4, marginBottom: 10 },
+  zoneLegendItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  zoneSwatch: { width: 5, height: 17, borderRadius: 3 },
+  zoneLegendText: { fontFamily: Fonts.bodyMedium, color: Brand.inkSoft, fontSize: 11 },
   season: { backgroundColor: '#F0F2F3', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9, color: Brand.ink, fontFamily: Fonts.bodyMedium, marginRight: 2 },
   filter: { backgroundColor: '#F0F2F3', paddingHorizontal: 12, paddingVertical: 9, borderRadius: 10 },
   filterActive: { backgroundColor: '#9EF2C0' },
@@ -303,6 +313,8 @@ const styles = StyleSheet.create({
   teamSearchInput: { flex: 1, minWidth: 0, paddingVertical: 10, fontFamily: Fonts.body, color: Brand.ink, fontSize: 14 },
   tableRow: { height: 58, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 8, borderBottomWidth: 1, borderColor: '#E7E9EA' },
   tableRowFavourite: { backgroundColor: '#FFF6DF', borderLeftWidth: 4, borderLeftColor: '#D4A338' },
+  championsZone: { borderLeftWidth: 5, borderLeftColor: '#2782E8' },
+  relegationZone: { borderLeftWidth: 5, borderLeftColor: '#F07A1A' },
   position: { width: 18, fontFamily: Fonts.body, color: Brand.ink },
   clubName: { flex: 1, minWidth: 0, fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 12 },
   teamCard: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, backgroundColor: '#FFFFFF', marginBottom: 9, overflow: 'hidden', ...Shadow },
