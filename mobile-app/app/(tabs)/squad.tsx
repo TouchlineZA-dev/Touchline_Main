@@ -370,8 +370,8 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
   const [saving, setSaving] = useState(false);
   const [transferQuote, setTransferQuote] = useState<TransferQuote | null>(null);
   const hasExistingSquad = players.length === 15;
-  // Let first-time managers prepare a local draft while gameweek results are pending.
-  // The API save remains unavailable until the gameweek window opens.
+  // First-time managers can build and save before prior gameweek settlement; existing
+  // squads remain locked until the next transfer window opens.
   const canBuildDraft = canEdit || !hasExistingSquad;
 
   const [def, mid, att] = formation.split('-').map(Number);
@@ -428,7 +428,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
   };
 
   const removeTargetPlayer = () => {
-    if (!canEdit) return;
+    if (!canBuildDraft) return;
     if (!target?.replacingId) return;
     const next = draftPlayers.filter((player) => player.playerId !== target.replacingId);
     let benchIndex = 0;
@@ -453,7 +453,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
   };
 
   const save = async () => {
-    if (!canEdit) {
+    if (!canBuildDraft) {
       setFeedback('This gameweek is locked. Squad changes reopen for the next gameweek before its first match.');
       return;
     }
@@ -573,14 +573,10 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
           ) : null}
         </View>
       </View>
-      {!canEdit ? (
+      {!canEdit && hasExistingSquad ? (
         <View style={styles.lockedNotice}>
           <Ionicons name="time-outline" size={16} color="#795A17" />
-          <Text style={styles.lockedNoticeText}>
-            {hasExistingSquad
-              ? 'Squad changes are locked until the previous gameweek is settled.'
-              : 'You can build a draft now. Saving opens after the previous gameweek results are confirmed.'}
-          </Text>
+          <Text style={styles.lockedNoticeText}>Squad changes are locked until the previous gameweek is settled.</Text>
         </View>
       ) : null}
 
@@ -644,7 +640,7 @@ function PickTeam({ players, budget, gameweek, gameweekId, version, canEdit, onB
           <TouchableOpacity style={[styles.roleButton, captainMode === 'captain' && styles.roleButtonActive, !canBuildDraft && styles.disabledButton]} disabled={!canBuildDraft} onPress={() => setCaptainMode(captainMode === 'captain' ? null : 'captain')}><Text style={styles.roleButtonText}>Set captain</Text></TouchableOpacity>
           <TouchableOpacity style={[styles.roleButton, captainMode === 'vice' && styles.roleButtonActive, !canBuildDraft && styles.disabledButton]} disabled={!canBuildDraft} onPress={() => setCaptainMode(captainMode === 'vice' ? null : 'vice')}><Text style={styles.roleButtonText}>Set vice</Text></TouchableOpacity>
         </View>
-        <TouchableOpacity style={[styles.saveButton, (saving || !canEdit) && styles.disabledButton]} onPress={save} disabled={saving || !canEdit}>
+        <TouchableOpacity style={[styles.saveButton, (saving || !canBuildDraft) && styles.disabledButton]} onPress={save} disabled={saving || !canBuildDraft}>
           {saving ? <ActivityIndicator color="#FFFFFF" /> : <><Text style={styles.saveButtonText}>{hasExistingSquad ? (transferQuote ? 'Confirm Transfers' : 'Save Changes') : 'Save Squad'}</Text><Ionicons name="checkmark-circle" size={19} color="#FFFFFF" /></>}
         </TouchableOpacity>
         {gameweekId && gameweek != null ? <Text style={styles.pitchHint}>Gameweek {gameweek} · Changes lock at the deadline before its first match.</Text> : null}
