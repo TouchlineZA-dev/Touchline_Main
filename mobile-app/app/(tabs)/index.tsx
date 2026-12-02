@@ -3,9 +3,8 @@ import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, 
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
-import { ScreenState } from '@/src/components/ScreenState';
 import { Crest } from '@/src/components/Common';
-import { api } from '@/src/lib/api/client';
+import { api, ApiError } from '@/src/lib/api/client';
 import { useApi } from '@/src/lib/api/useApi';
 import { useAuth } from '@/src/lib/auth/AuthContext';
 import { Snapshot, ApiFixture } from '@/src/lib/api/types';
@@ -16,7 +15,16 @@ import NewsFeedAd from '@/src/components/NewsFeedAd';
 export default function DashboardScreen() {
   const { user } = useAuth();
   const [newsTab, setNewsTab] = useState<'all' | 'club'>('all');
-  const snapshot = useApi<Snapshot | null>(() => user ? api.getSnapshot() : Promise.resolve(null), [user?.id]);
+  const snapshot = useApi<Snapshot | null>(async () => {
+    if (!user) return null;
+    try {
+      return await api.getSnapshot();
+    } catch (error) {
+      // A manager without a fantasy team is an onboarding state, not an API failure.
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }, [user?.id]);
   const profile = useApi(() => user ? api.getMe() : Promise.resolve(null), [user?.id]);
   const clubs = useApi(() => api.getTeams().then((result) => result.teams), []);
   const fixtures = useApi(() => api.getFixtures(), []);
@@ -52,6 +60,12 @@ export default function DashboardScreen() {
             <Text style={styles.heroTitle}>{snapshot.data.team.name}</Text>
             <Text style={styles.heroLink}>View your squad  ›</Text>
           </TouchableOpacity>
+        ) : user ? (
+          <TouchableOpacity style={styles.emptyHero} onPress={() => router.push('/squad')}>
+            <Text style={styles.heroTitleEmpty}>Your PSL fantasy season starts here</Text>
+            <Text style={styles.heroCopy}>Create your fantasy team, pick your players and start competing with friends.</Text>
+            <Text style={styles.heroCta}>Create your fantasy team  ›</Text>
+          </TouchableOpacity>
         ) : null}
 
         {snapshot.data?.latestPoints ? (
@@ -70,7 +84,7 @@ export default function DashboardScreen() {
 
         <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Your fantasy team</Text></View>
         <View style={styles.actionsRow}>
-          <Action label={snapshot.data?.squad?.players?.length === 15 ? 'View squad' : 'Pick squad'} primary onPress={() => user ? router.push('/squad') : router.push('/modal')} />
+          <Action label={snapshot.data?.squad?.players?.length === 15 ? 'View squad' : snapshot.data ? 'Pick squad' : 'Create team'} primary onPress={() => user ? router.push('/squad') : router.push('/modal')} />
           <Action label="Transfers" onPress={() => router.push('/squad')} />
           <Action label="Leagues" onPress={() => router.push('/leagues')} />
         </View>
@@ -126,6 +140,7 @@ const styles = StyleSheet.create({
   emptyHero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#E9F7EE', justifyContent: 'center', marginBottom: 12, ...Shadow },
   heroLabel: { color: '#B8F0CB', fontFamily: Fonts.bodySemi, fontSize: 13, marginBottom: 8 },
   heroTitle: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 28 },
+  heroTitleEmpty: { color: Brand.ink, fontFamily: Fonts.headingBold, fontSize: 24, lineHeight: 30 },
   heroCopy: { color: '#42554A', fontFamily: Fonts.body, fontSize: 14, marginTop: 6, maxWidth: 270 },
   heroCta: { color: '#087C3A', fontFamily: Fonts.bodyBold, fontSize: 15, marginTop: 12 },
   heroLink: { color: '#C8F7D8', fontFamily: Fonts.bodySemi, marginTop: 8 },
