@@ -57,13 +57,40 @@ export interface Gameweek {
   isActive: boolean;
   seasonId: number | null;
   readyToScore: boolean;
+  number: number | null;
+  deadline: string | null;
+  fixtureIds?: number[] | null;
+}
+
+export interface PlayerRankingRow {
+  rank: number;
+  playerId: number;
+  sportmonksPlayerId: number;
+  player: string;
+  jerseyNumber: number | null;
+  club: string | null;
+  clubId: number | null;
+  total: number;
+}
+
+export interface PlayerRankings {
+  season: { id: number; sportmonksSeasonId: number; name: string; isCurrent: boolean };
+  matchesCounted: number;
+  rankings: {
+    goals: PlayerRankingRow[];
+    assists: PlayerRankingRow[];
+    cleanSheets: PlayerRankingRow[];
+  };
 }
 
 export interface Me {
   id: number;
   username: string | null;
-  email: string;
+  email: string | null;
   authUserId: string;
+  onboarding?: { needsUsername: boolean; needsTeam: boolean; needsSquad: boolean; step: string };
+  favouriteClubId: number | null;
+  suspended: boolean;
 }
 
 // ---- Fantasy ---------------------------------------------------------------------------------
@@ -76,6 +103,7 @@ export interface GameweekRef {
   endDate: string;
   deadline: string | null;
   locked: boolean;
+  changesOpen: boolean;
 }
 
 export interface FantasyTeam {
@@ -129,6 +157,20 @@ export interface TeamPoints {
   pointsBeforeHits: number;
   transferCost: number;
   benchPoints: number;
+  players: TeamPointsPlayer[];
+}
+
+export interface TeamPointsPlayer {
+  playerId: number;
+  name: string;
+  position: Position;
+  isStarter: boolean;
+  isCaptain: boolean;
+  isViceCaptain: boolean;
+  multiplier: number;
+  counted: boolean;
+  points: number;
+  contribution: number;
 }
 
 export interface LeagueSummary {
@@ -178,6 +220,36 @@ export interface SquadRequest {
   captainId: number | null;
   viceCaptainId: number | null;
   gameweek?: number | null;
+  gameweekId?: number | null;
+}
+
+export interface TransferQuote {
+  gameweekId: number;
+  gameweekNumber: number;
+  deadline: string | null;
+  squadVersion: number;
+  priceRevision: number;
+  quotedAtUtc: string;
+  expiresAtUtc: string;
+  out: Array<{ playerId: number; name: string; price: number }>;
+  in: Array<{ playerId: number; name: string; price: number }>;
+  saleProceeds: number;
+  purchaseCost: number;
+  bankBefore: number;
+  bankAfter: number;
+  freeTransfersBefore: number | null;
+  freeTransfersAfter: number | null;
+  pointsHit: number;
+  gameweekPointsHit: number;
+  valid: boolean;
+  violations: string[];
+  serverTimeUtc: string;
+}
+
+export interface TransferReceipt {
+  gameweekId: number;
+  squadVersionAfter: number;
+  squad?: Squad | null;
 }
 
 // ---- News service (touchline-news-api) -------------------------------------------------------

@@ -1,22 +1,44 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Alert, Image, Linking, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
+import { LinearGradient } from 'expo-linear-gradient';
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
-import { ScreenState } from '@/src/components/ScreenState';
 import { Crest } from '@/src/components/Common';
-import { api } from '@/src/lib/api/client';
+import { api, ApiError } from '@/src/lib/api/client';
 import { useApi } from '@/src/lib/api/useApi';
 import { useAuth } from '@/src/lib/auth/AuthContext';
 import { Snapshot, ApiFixture } from '@/src/lib/api/types';
 import { formatDayHeader, formatKickoffTime } from '@/src/lib/football';
 import { Brand, Fonts, Shadow } from '@/src/theme/design';
+import NewsFeedAd from '@/src/components/NewsFeedAd';
 
 export default function DashboardScreen() {
   const { user } = useAuth();
-  const snapshot = useApi<Snapshot | null>(() => user ? api.getSnapshot() : Promise.resolve(null), [user?.id]);
+  const [newsTab, setNewsTab] = useState<'all' | 'club'>('all');
+  const snapshot = useApi<Snapshot | null>(async () => {
+    if (!user) return null;
+    try {
+      return await api.getSnapshot();
+    } catch (error) {
+      // A manager without a fantasy team is an onboarding state, not an API failure.
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }, [user?.id]);
+  const profile = useApi(() => user ? api.getMe() : Promise.resolve(null), [user?.id]);
+  const clubs = useApi(() => api.getTeams().then((result) => result.teams), []);
   const fixtures = useApi(() => api.getFixtures(), []);
   const news = useApi(() => api.getNews({ limit: 3 }), []);
+  const favouriteClubId = profile.data?.favouriteClubId ?? null;
+  const favouriteClubName = clubs.data?.find((club) => club.id === favouriteClubId)?.name;
+  const clubNews = useApi(
+    () => favouriteClubId ? api.getClubNews(favouriteClubId) : Promise.resolve({ articles: [] }),
+    [favouriteClubId],
+  );
+  const displayedStories = newsTab === 'club' ? clubNews.data?.articles ?? [] : news.data?.articles ?? [];
+  const newsLoading = newsTab === 'club' ? clubNews.loading : news.loading;
+  const newsError = newsTab === 'club' ? clubNews.error : news.error;
   const upcoming = fixtures.data?.fixtures.find((f) => f.status === 'Live' || (f.kickoffUtc && Date.parse(f.kickoffUtc) >= Date.now()));
 
   return (
@@ -35,9 +57,26 @@ export default function DashboardScreen() {
           <View style={styles.dataIssue}><Text style={styles.issueTitle}>Your team could not load</Text><Text style={styles.issueText}>{snapshot.error.message}</Text><TouchableOpacity onPress={snapshot.reload}><Text style={styles.heroCta}>Try again</Text></TouchableOpacity></View>
         ) : snapshot.data ? (
           <TouchableOpacity style={styles.hero} onPress={() => router.push('/squad')}>
+            <LinearGradient colors={['#147849', '#105F3A']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+            <View pointerEvents="none" style={styles.pitchMarkings}>
+              <View style={styles.pitchHalfLine} />
+              <View style={styles.pitchCenterCircle} />
+              <View style={styles.pitchPenaltyBox} />
+              <View style={styles.pitchGoalBox} />
+            </View>
             <Text style={styles.heroLabel}>{snapshot.data.squad?.gameweek.name ?? snapshot.data.team.nextGameweek?.name ?? 'Your fantasy team'}</Text>
             <Text style={styles.heroTitle}>{snapshot.data.team.name}</Text>
             <Text style={styles.heroLink}>View your squad  ›</Text>
+            {snapshot.data.deadline ? (
+              <View style={styles.heroDeadline}>
+                <Ionicons name="time-outline" size={15} color="#C8F7D8" />
+                <Text style={styles.heroDeadlineText}>
+                  Next deadline · {new Date(snapshot.data.deadline).toLocaleString('en-ZA', {
+                    weekday: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Johannesburg',
+                  })} SAST
+                </Text>
+              </View>
+            ) : null}
           </TouchableOpacity>
         ) : null}
 
@@ -48,29 +87,32 @@ export default function DashboardScreen() {
           </View>
         ) : null}
 
-        {snapshot.data?.deadline ? (
-          <View style={styles.deadline}><Ionicons name="time-outline" size={20} color={Brand.greenText} /><View style={{ flex: 1 }}><Text style={styles.deadlineTitle}>Next deadline</Text><Text style={styles.bodyText}>{new Date(snapshot.data.deadline).toLocaleString('en-ZA', { weekday: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Johannesburg' })} SAST · Save your lineup before kickoff.</Text></View></View>
-        ) : null}
-
         <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Live football</Text><TouchableOpacity onPress={() => router.push('/live')}><Text style={styles.link}>Matches ›</Text></TouchableOpacity></View>
         {fixtures.loading ? <Text style={styles.muted}>Loading match data…</Text> : fixtures.error ? <Text style={styles.muted}>Match information is temporarily unavailable.</Text> : upcoming ? <FixtureCard fixture={upcoming} /> : <Text style={styles.muted}>No upcoming matches are listed.</Text>}
 
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Your fantasy team</Text></View>
-        <View style={styles.actionsRow}>
-          <Action label={snapshot.data ? 'Pick team' : 'Build squad'} primary onPress={() => user ? router.push('/squad') : router.push('/modal')} />
-          <Action label="Transfers" onPress={() => router.push('/squad')} />
-          <Action label="Leagues" onPress={() => router.push('/leagues')} />
-        </View>
-
-        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Latest stories</Text></View>
-        {news.loading ? <Text style={styles.muted}>Loading news…</Text> : news.error ? <Text style={styles.muted}>News is temporarily unavailable.</Text> : (news.data?.articles ?? []).map((article) => (
-          <TouchableOpacity key={article.id} style={styles.story} onPress={() => Linking.openURL(article.url)}>
-            {article.imageUrl ? <Image source={{ uri: article.imageUrl }} style={styles.storyImage} /> : <View style={styles.storyImageFallback}><Ionicons name="newspaper-outline" size={24} color={Brand.greenText} /></View>}
-            <View style={styles.storyText}><Text style={styles.storySource}>{article.source}</Text><Text style={styles.storyTitle} numberOfLines={2}>{article.title}</Text></View>
-            <Ionicons name="chevron-forward" size={18} color={Brand.muted} />
+        <View style={styles.sectionHeading}><Text style={styles.sectionTitle}>Newsroom</Text></View>
+        <View style={styles.newsTabs}>
+          <TouchableOpacity style={[styles.newsTab, newsTab === 'all' && styles.newsTabActive]} onPress={() => setNewsTab('all')}>
+            <Text style={[styles.newsTabText, newsTab === 'all' && styles.newsTabTextActive]}>Latest</Text>
           </TouchableOpacity>
+          {favouriteClubId ? (
+            <TouchableOpacity style={[styles.newsTab, newsTab === 'club' && styles.newsTabClubActive]} onPress={() => setNewsTab('club')}>
+              <Ionicons name="shield-checkmark" size={15} color={newsTab === 'club' ? '#FFFFFF' : '#145A37'} />
+              <Text numberOfLines={1} style={[styles.newsTabText, newsTab === 'club' && styles.newsTabTextActive]}>{favouriteClubName ?? 'My club'}</Text>
+            </TouchableOpacity>
+          ) : null}
+        </View>
+        {newsLoading ? <Text style={styles.muted}>Loading news…</Text> : newsError ? <Text style={styles.muted}>{newsTab === 'club' ? 'Team news is temporarily unavailable.' : 'News is temporarily unavailable.'}</Text> : displayedStories.map((article, index) => (
+          <React.Fragment key={article.id}>
+            <TouchableOpacity style={styles.story} onPress={() => Linking.openURL(article.url)}>
+              {article.imageUrl ? <Image source={{ uri: article.imageUrl }} style={styles.storyImage} /> : <View style={styles.storyImageFallback}><Ionicons name="newspaper-outline" size={24} color={Brand.greenText} /></View>}
+              <View style={styles.storyText}><Text style={styles.storySource}>{article.source}</Text><Text style={styles.storyTitle} numberOfLines={2}>{article.title}</Text></View>
+              <Ionicons name="chevron-forward" size={18} color={Brand.muted} />
+            </TouchableOpacity>
+            {index === 1 ? <NewsFeedAd /> : null}
+          </React.Fragment>
         ))}
-        {news.data?.articles.length === 0 ? <Text style={styles.muted}>No stories are available right now.</Text> : null}
+        {!newsLoading && !newsError && displayedStories.length === 0 ? <Text style={styles.muted}>{newsTab === 'club' ? `No ${favouriteClubName ?? 'club'} stories are available right now.` : 'No stories are available right now.'}</Text> : null}
         <TouchableOpacity style={styles.tableLink} onPress={() => router.push('/table')}><Text style={styles.tableLinkText}>View PSL stats and standings</Text><Ionicons name="arrow-forward" size={18} color={Brand.greenText} /></TouchableOpacity>
       </ScrollView>
     </View>
@@ -79,10 +121,6 @@ export default function DashboardScreen() {
 
 function StatCard({ label, value }: { label: string; value: string }) {
   return <View style={styles.statCard}><Text style={styles.muted}>{label}</Text><Text style={styles.statValue}>{value}</Text></View>;
-}
-
-function Action({ label, primary, onPress }: { label: string; primary?: boolean; onPress: () => void }) {
-  return <TouchableOpacity style={[styles.action, primary && styles.actionPrimary]} onPress={onPress}><Text style={[styles.actionText, primary && styles.actionTextPrimary]}>{label}</Text></TouchableOpacity>;
 }
 
 function FixtureCard({ fixture }: { fixture: ApiFixture }) {
@@ -95,7 +133,12 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#FFFFFF' },
   content: { paddingHorizontal: 18, paddingTop: 18, paddingBottom: 30 },
   pageTitle: { fontFamily: Fonts.headingBold, fontSize: 34, lineHeight: 40, color: Brand.ink, marginBottom: 16 },
-  hero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#116B3C', justifyContent: 'flex-end', marginBottom: 12, ...Shadow },
+  hero: { minHeight: 205, borderRadius: 18, padding: 20, backgroundColor: '#116B3C', justifyContent: 'flex-end', marginBottom: 12, overflow: 'hidden', ...Shadow },
+  pitchMarkings: { ...StyleSheet.absoluteFill, opacity: 0.25 },
+  pitchHalfLine: { position: 'absolute', top: 0, bottom: 0, right: '30%', width: 1, backgroundColor: '#D9F8E4' },
+  pitchCenterCircle: { position: 'absolute', width: 76, height: 76, borderRadius: 38, borderWidth: 1, borderColor: '#D9F8E4', right: '30%', top: '50%', marginTop: -38, marginRight: -38 },
+  pitchPenaltyBox: { position: 'absolute', width: 62, height: 112, borderWidth: 1, borderColor: '#D9F8E4', borderRightWidth: 0, right: 0, top: '50%', marginTop: -56 },
+  pitchGoalBox: { position: 'absolute', width: 30, height: 68, borderWidth: 1, borderColor: '#D9F8E4', borderRightWidth: 0, right: 0, top: '50%', marginTop: -34 },
   emptyHero: { minHeight: 170, borderRadius: 18, padding: 20, backgroundColor: '#E9F7EE', justifyContent: 'center', marginBottom: 12, ...Shadow },
   heroLabel: { color: '#B8F0CB', fontFamily: Fonts.bodySemi, fontSize: 13, marginBottom: 8 },
   heroTitle: { color: '#FFFFFF', fontFamily: Fonts.headingBold, fontSize: 28 },
@@ -108,9 +151,8 @@ const styles = StyleSheet.create({
   statsRow: { flexDirection: 'row', gap: 10, marginBottom: 12 },
   statCard: { flex: 1, minHeight: 82, borderWidth: 1, borderColor: '#DDE4E0', backgroundColor: '#F7F9F8', borderRadius: 14, padding: 14 },
   statValue: { fontFamily: Fonts.headingBold, color: Brand.ink, fontSize: 25, marginTop: 4 },
-  deadline: { flexDirection: 'row', gap: 10, alignItems: 'flex-start', padding: 14, borderWidth: 1, borderColor: '#D5E7DA', backgroundColor: '#F1F9F3', borderRadius: 14, marginBottom: 20 },
-  deadlineTitle: { fontFamily: Fonts.bodyBold, color: Brand.ink, fontSize: 14 },
-  bodyText: { fontFamily: Fonts.body, color: Brand.inkSoft, fontSize: 12, marginTop: 4 },
+  heroDeadline: { flexDirection: 'row', gap: 7, alignItems: 'center', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderColor: 'rgba(220,255,231,0.3)' },
+  heroDeadlineText: { color: '#D9F8E4', fontFamily: Fonts.bodySemi, fontSize: 12 },
   sectionHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12, marginBottom: 10 },
   sectionTitle: { fontFamily: Fonts.headingBold, fontSize: 21, color: Brand.ink },
   link: { fontFamily: Fonts.bodySemi, color: Brand.greenText, fontSize: 14 },
@@ -118,17 +160,18 @@ const styles = StyleSheet.create({
   fixtureCard: { minHeight: 70, borderWidth: 1, borderColor: Brand.line, borderRadius: 14, paddingHorizontal: 12, flexDirection: 'row', alignItems: 'center', gap: 10 },
   fixtureNames: { flex: 1 },
   fixtureTitle: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 14 },
-  actionsRow: { flexDirection: 'row', gap: 8 },
-  action: { flex: 1, minHeight: 48, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4 },
-  actionPrimary: { backgroundColor: '#9EF2C0', borderColor: '#8CE7B1' },
-  actionText: { fontFamily: Fonts.bodySemi, fontSize: 12, color: Brand.ink },
-  actionTextPrimary: { color: '#075F30' },
-  story: { minHeight: 76, flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 8, borderBottomWidth: 1, borderColor: '#E8ECE9' },
-  storyImage: { width: 60, height: 60, borderRadius: 10, backgroundColor: '#E6F5EB' },
-  storyImageFallback: { width: 60, height: 60, borderRadius: 10, backgroundColor: '#E6F5EB', alignItems: 'center', justifyContent: 'center' },
+  story: { minHeight: 100, flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 10, borderBottomWidth: 1, borderColor: '#E8ECE9' },
+  storyImage: { width: 84, height: 84, borderRadius: 12, backgroundColor: '#E6F5EB' },
+  storyImageFallback: { width: 84, height: 84, borderRadius: 12, backgroundColor: '#E6F5EB', alignItems: 'center', justifyContent: 'center' },
   storyText: { flex: 1 },
   storySource: { fontFamily: Fonts.bodyMedium, color: Brand.greenText, fontSize: 11 },
-  storyTitle: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 13, marginTop: 3 },
+  storyTitle: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 14, lineHeight: 20, marginTop: 4 },
+  newsTabs: { flexDirection: 'row', gap: 8, marginBottom: 10 },
+  newsTab: { minHeight: 38, maxWidth: '70%', paddingHorizontal: 14, borderRadius: 20, borderWidth: 1, borderColor: '#D7E4DC', backgroundColor: '#FFFFFF', flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 },
+  newsTabActive: { backgroundColor: '#153E32', borderColor: '#153E32' },
+  newsTabClubActive: { backgroundColor: '#16834B', borderColor: '#16834B' },
+  newsTabText: { fontFamily: Fonts.bodySemi, color: '#426052', fontSize: 12 },
+  newsTabTextActive: { color: '#FFFFFF' },
   tableLink: { marginTop: 18, paddingVertical: 14, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', borderTopWidth: 1, borderColor: '#E8ECE9' },
   tableLinkText: { fontFamily: Fonts.bodySemi, color: Brand.greenText, fontSize: 14 },
 });

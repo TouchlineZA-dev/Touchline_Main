@@ -68,7 +68,7 @@ export default function LeaguesScreen() {
             {!user ? <TouchableOpacity style={styles.signInCard} onPress={() => router.push('/modal')}><Text style={styles.signInTitle}>Sign in to view your leagues</Text><Text style={styles.link}>Sign in  ›</Text></TouchableOpacity> : (
               <>
                 <View style={styles.actions}><TouchableOpacity style={styles.primaryButton} onPress={() => { setForm('create'); setFormError(''); }}><Text style={styles.primaryText}>Create league</Text></TouchableOpacity><TouchableOpacity style={styles.secondaryButton} onPress={() => { setForm('join'); setFormError(''); }}><Text style={styles.secondaryText}>Join league</Text></TouchableOpacity></View>
-                {form ? <View style={styles.formCard}><Text style={styles.formTitle}>{form === 'create' ? 'Create a league' : 'Join a league'}</Text><TextInput style={styles.input} value={form === 'create' ? name : code} onChangeText={form === 'create' ? setName : setCode} placeholder={form === 'create' ? 'League name' : '8-character invite code'} placeholderTextColor="#77817B" autoCapitalize={form === 'join' ? 'characters' : 'words'} maxLength={form === 'create' ? 50 : 8} />{formError ? <Text style={styles.error}>{formError}</Text> : null}<View style={styles.actions}><TouchableOpacity style={styles.secondaryButton} onPress={() => setForm(null)}><Text style={styles.secondaryText}>Cancel</Text></TouchableOpacity><TouchableOpacity disabled={busy || (form === 'create' ? !name.trim() : code.trim().length !== 8)} style={[styles.primaryButton, busy && { opacity: 0.6 }]} onPress={submit}><Text style={styles.primaryText}>{busy ? 'Please wait…' : form === 'create' ? 'Create' : 'Join'}</Text></TouchableOpacity></View></View> : null}
+                {form ? <View style={styles.formCard}><Text style={styles.formTitle}>{form === 'create' ? 'Create a league' : 'Join a league'}</Text><TextInput style={styles.input} value={form === 'create' ? name : code} onChangeText={form === 'create' ? setName : setCode} placeholder={form === 'create' ? 'League name' : 'Invite code (e.g. TL-482#91!3)'} placeholderTextColor="#77817B" autoCapitalize={form === 'join' ? 'characters' : 'words'} maxLength={form === 'create' ? 50 : 20} />{formError ? <Text style={styles.error}>{formError}</Text> : null}<View style={styles.actions}><TouchableOpacity style={styles.secondaryButton} onPress={() => setForm(null)}><Text style={styles.secondaryText}>Cancel</Text></TouchableOpacity><TouchableOpacity disabled={busy || (form === 'create' ? !name.trim() : !code.trim())} style={[styles.primaryButton, busy && { opacity: 0.6 }]} onPress={submit}><Text style={styles.primaryText}>{busy ? 'Please wait…' : form === 'create' ? 'Create' : 'Join'}</Text></TouchableOpacity></View></View> : null}
                 {leagues.loading && !leagues.data ? (
                   <ScreenState type="loading" light message="Loading your leagues…" />
                 ) : leagues.error ? (
@@ -97,26 +97,26 @@ export default function LeaguesScreen() {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#FFFFFF' },
-  content: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 28 },
-  title: { fontFamily: Fonts.headingBold, fontSize: 32, lineHeight: 38, color: Brand.ink, marginBottom: 6 },
+  screen: { flex: 1, backgroundColor: '#F2F6F3' },
+  content: { paddingHorizontal: 18, paddingTop: 20, paddingBottom: 34 },
+  title: { fontFamily: Fonts.headingBold, fontSize: 32, lineHeight: 38, color: '#102A22', marginBottom: 6 },
   subtitle: { fontFamily: Fonts.body, fontSize: 14, color: Brand.inkSoft, marginBottom: 16 },
   back: { flexDirection: 'row', alignItems: 'center', marginBottom: 10 },
   backText: { fontFamily: Fonts.bodySemi, color: Brand.inkSoft, fontSize: 14 },
   actions: { flexDirection: 'row', gap: 10, marginBottom: 14 },
-  primaryButton: { flex: 1, backgroundColor: '#9EF2C0', minHeight: 46, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  primaryText: { fontFamily: Fonts.bodyBold, color: '#075F30', fontSize: 14 },
-  secondaryButton: { flex: 1, backgroundColor: '#FFFFFF', minHeight: 46, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12 },
-  secondaryText: { fontFamily: Fonts.bodySemi, color: Brand.ink, fontSize: 14 },
-  formCard: { padding: 14, borderWidth: 1, borderColor: Brand.line, borderRadius: 14, marginBottom: 14 },
+  primaryButton: { flex: 1, backgroundColor: '#16834B', minHeight: 48, borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: '#36A96B', ...Shadow },
+  primaryText: { fontFamily: Fonts.bodyBold, color: '#FFFFFF', fontSize: 14 },
+  secondaryButton: { flex: 1, backgroundColor: '#132D3A', minHeight: 48, borderWidth: 1, borderColor: '#244858', borderRadius: 14, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 12, ...Shadow },
+  secondaryText: { fontFamily: Fonts.bodySemi, color: '#FFFFFF', fontSize: 14 },
+  formCard: { padding: 16, borderWidth: 1, borderColor: '#D5E2DB', borderRadius: 18, marginBottom: 14, backgroundColor: '#FFFFFF', ...Shadow },
   formTitle: { fontFamily: Fonts.heading, fontSize: 17, color: Brand.ink, marginBottom: 10 },
   input: { borderWidth: 1, borderColor: '#C9D1CC', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 12, color: Brand.ink, fontFamily: Fonts.body, marginBottom: 10 },
   error: { color: '#B42318', fontFamily: Fonts.body, fontSize: 12, marginBottom: 8 },
-  leagueCard: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, padding: 14, flexDirection: 'row', alignItems: 'center', marginBottom: 10, backgroundColor: '#FFFFFF', ...Shadow },
-  trophy: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#E4F7EB', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
+  leagueCard: { borderWidth: 1, borderColor: '#D6E2DC', borderLeftWidth: 4, borderLeftColor: '#D6A438', borderRadius: 16, padding: 15, flexDirection: 'row', alignItems: 'center', marginBottom: 12, backgroundColor: '#FFFFFF', shadowColor: '#18392B', shadowOffset: { width: 0, height: 5 }, shadowOpacity: 0.08, shadowRadius: 12, elevation: 3 },
+  trophy: { width: 46, height: 46, borderRadius: 15, backgroundColor: '#E5F5EB', borderWidth: 1, borderColor: '#C9E8D4', alignItems: 'center', justifyContent: 'center', marginRight: 12 },
   leagueName: { fontFamily: Fonts.bodyBold, fontSize: 16, color: Brand.ink },
   leagueMeta: { fontFamily: Fonts.body, fontSize: 12, color: Brand.muted, marginTop: 3 },
-  emptyCard: { padding: 20, backgroundColor: '#F6F8F7', borderRadius: 14, borderWidth: 1, borderColor: '#E1E8E3' },
+  emptyCard: { padding: 22, backgroundColor: '#FFFFFF', borderRadius: 18, borderWidth: 1, borderColor: '#DDE8E1', ...Shadow },
   emptyTitle: { fontFamily: Fonts.bodyBold, color: Brand.ink, fontSize: 16 },
   emptyText: { fontFamily: Fonts.body, color: Brand.muted, fontSize: 13, marginTop: 5 },
   signInCard: { padding: 18, borderRadius: 14, backgroundColor: '#EFF8F2', borderWidth: 1, borderColor: '#D8E9DD' },
@@ -124,14 +124,14 @@ const styles = StyleSheet.create({
   link: { fontFamily: Fonts.bodySemi, color: Brand.greenText, marginTop: 10 },
   pills: { flexDirection: 'row', marginBottom: 14 },
   pill: { fontFamily: Fonts.bodySemi, color: '#075F30', backgroundColor: '#9EF2C0', overflow: 'hidden', borderRadius: 10, paddingHorizontal: 12, paddingVertical: 9 },
-  table: { borderWidth: 1, borderColor: Brand.line, borderRadius: 14, overflow: 'hidden', marginBottom: 16 },
-  tableHead: { height: 44, backgroundColor: '#F5F6F7', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12 },
-  headText: { fontFamily: Fonts.bodySemi, color: Brand.inkSoft, fontSize: 12 },
-  tableRow: { minHeight: 54, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderTopWidth: 1, borderColor: '#E7E9EA' },
+  table: { borderWidth: 1, borderColor: '#D8E3DD', borderRadius: 17, overflow: 'hidden', marginBottom: 16, backgroundColor: '#FFFFFF', ...Shadow },
+  tableHead: { height: 46, backgroundColor: '#143D31', flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14 },
+  headText: { fontFamily: Fonts.bodySemi, color: '#EAF7EE', fontSize: 12 },
+  tableRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, borderTopWidth: 1, borderColor: '#E8EFEB' },
   manager: { flex: 1, fontFamily: Fonts.body, fontSize: 14, color: Brand.ink },
   rankCol: { width: 56, textAlign: 'center', fontFamily: Fonts.body, color: Brand.ink },
   ptsCol: { width: 52, textAlign: 'right', fontFamily: Fonts.bodySemi, color: Brand.inkSoft },
-  ptsValue: { width: 52, textAlign: 'right', fontFamily: Fonts.bodyBold, color: '#087C3A' },
+  ptsValue: { width: 52, textAlign: 'right', fontFamily: Fonts.bodyBold, color: '#147A48' },
   options: { minHeight: 54, borderWidth: 1, borderColor: Brand.line, borderRadius: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 14 },
   optionLabel: { fontFamily: Fonts.bodySemi, color: Brand.ink },
   optionValue: { fontFamily: Fonts.bodyBold, color: Brand.ink },

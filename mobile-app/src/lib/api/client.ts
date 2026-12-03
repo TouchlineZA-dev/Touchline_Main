@@ -11,11 +11,14 @@ import {
   LeagueSummary,
   Me,
   NewsCategory,
+  PlayerRankings,
   Season,
   SeasonRef,
   Snapshot,
   Squad,
   SquadRequest,
+  TransferQuote,
+  TransferReceipt,
   TeamPoints,
 } from './types';
 
@@ -112,20 +115,74 @@ class ApiClient {
     return this.request<{ count: number; gameweeks: Gameweek[] }>(`/gameweeks${seasonId ? `?seasonId=${seasonId}` : ''}`);
   }
 
+  getPlayerRankings() {
+    return this.request<PlayerRankings>('/player-rankings');
+  }
+
   // --- News service ---
   getNews(opts: { limit?: number; category?: string } = {}) {
-    const params = new URLSearchParams({ limit: String(opts.limit ?? 20) });
+    const params = new URLSearchParams({ page: '1', pageSize: String(opts.limit ?? 20) });
     if (opts.category) params.set('category', opts.category);
-    return this.request<{ articles: ApiArticle[] }>(`/news?${params}`, { baseUrl: AppConfig.newsApiBaseUrl });
+    return this.request<{
+      articles: Array<{
+        id: string; title: string; summary: string; source: { name: string }; url: string;
+        publishedAtUtc: string | null; imageUrl: string | null; categories: string[];
+        clubs: Array<{ id: number; name: string }>;
+      }>;
+    }>(`/news?${params}`).then(({ articles }) => ({
+      articles: articles.map((article): ApiArticle => ({
+        id: article.id,
+        title: article.title,
+        summary: article.summary,
+        source: article.source?.name ?? 'Touchline',
+        publishedAt: article.publishedAtUtc ?? '',
+        url: article.url,
+        imageUrl: article.imageUrl,
+        category: article.categories?.[0] ?? 'general',
+        teams: article.clubs?.map((club) => club.name) ?? [],
+      })),
+    }));
+  }
+
+  getClubNews(clubId: number) {
+    const params = new URLSearchParams({ clubId: String(clubId), page: '1', pageSize: '20' });
+    return this.request<{ articles: Array<{
+      id: string; title: string; summary: string; source: { name: string }; url: string;
+      publishedAtUtc: string | null; imageUrl: string | null; categories: string[];
+      clubs: Array<{ id: number; name: string }>;
+    }> }>(`/news?${params}`).then(({ articles }) => ({
+      articles: articles.map((article) => ({
+        id: article.id,
+        title: article.title,
+        summary: article.summary,
+        source: article.source?.name ?? 'Touchline',
+        publishedAt: article.publishedAtUtc ?? '',
+        url: article.url,
+        imageUrl: article.imageUrl,
+        category: article.categories?.[0] ?? 'PSL',
+        teams: article.clubs?.map((club) => club.name) ?? [],
+      })),
+    }));
   }
 
   getNewsCategories() {
-    return this.request<{ categories: NewsCategory[] }>('/categories', { baseUrl: AppConfig.newsApiBaseUrl });
+    return this.request<{ categories: Array<{ id: string; name: string; count: number }> }>('/news/categories')
+      .then(({ categories }) => ({
+        categories: categories.map((category): NewsCategory => ({
+          id: category.id,
+          name: category.name,
+          slug: category.id,
+        })),
+      }));
   }
 
   // --- Authenticated endpoints ---
   getMe() {
     return this.request<Me>('/me', { auth: true });
+  }
+
+  updateMe(payload: { favouriteClubId: number }) {
+    return this.request<Me>('/me', { auth: true, method: 'PATCH', body: JSON.stringify(payload) });
   }
 
   getFantasyTeam() {
@@ -148,6 +205,42 @@ class ApiClient {
     return this.request<Squad>('/fantasy/team/squad', { auth: true, method: 'PUT', body: JSON.stringify(payload) });
   }
 
+  saveLineup(payload: SquadRequest, version?: number) {
+    const headers = version && version > 0 ? { 'If-Match': `"v${version}"` } : undefined;
+    return this.request<Squad>('/fantasy/team/lineup', {
+      auth: true,
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  previewTransfers(payload: { gameweekId: number; out: number[]; in: number[] }) {
+    return this.request<TransferQuote>('/fantasy/team/transfers/preview', {
+      auth: true,
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  }
+
+  confirmTransfers(payload: {
+    gameweekId: number;
+    out: number[];
+    in: number[];
+    squadVersion: number;
+    priceRevision: number;
+    quotedAtUtc: string;
+    saleProceeds: number;
+    purchaseCost: number;
+  }, idempotencyKey: string) {
+    return this.request<TransferReceipt>('/fantasy/team/transfers/confirm', {
+      auth: true,
+      method: 'POST',
+      headers: { 'Idempotency-Key': idempotencyKey },
+      body: JSON.stringify(payload),
+    });
+  }
+
   getPoints(gameweek?: number) {
     return this.request<TeamPoints>(`/fantasy/team/points${gameweek ? `?gameweek=${gameweek}` : ''}`, { auth: true });
   }
@@ -157,8 +250,8 @@ class ApiClient {
   }
 
   getMyLeagues() {
-    return this.request<{ leagues: Array<Partial<LeagueSummary> & Pick<LeagueSummary, 'id' | 'name'>> }>('/fantasy/leagues', { auth: true })
-      .then(({ leagues }) => leagues.map((league) => ({
+    return this.request<Array<Partial<LeagueSummary> & Pick<LeagueSummary, 'id' | 'name'>>>('/fantasy/leagues', { auth: true })
+      .then((leagues) => leagues.map((league) => ({
         id: league.id,
         name: league.name,
         isOverall: league.isOverall ?? false,
@@ -171,30 +264,29 @@ class ApiClient {
   }
 
   createLeague(name: string) {
-    return this.request<{ league: LeagueSummary }>('/fantasy/leagues', { auth: true, method: 'POST', body: JSON.stringify({ name }) })
-      .then((result) => result.league);
+    return this.request<LeagueSummary>('/fantasy/leagues', { auth: true, method: 'POST', body: JSON.stringify({ name }) });
   }
 
   joinLeague(code: string) {
-    return this.request<{ membership: unknown }>('/fantasy/leagues/join', { auth: true, method: 'POST', body: JSON.stringify({ code }) });
+    return this.request<LeagueSummary>('/fantasy/leagues/join', { auth: true, method: 'POST', body: JSON.stringify({ code }) });
   }
 
   getLeagueStandings(leagueId: string, gameweek?: number) {
     const query = gameweek ? `?gameweek=${gameweek}` : '';
-    return this.request<{ gameweek: number | null; standings: Array<Partial<LeagueStandings['rows'][number]> & { teamId?: string | number; teamName: string; rank: number; totalPoints: number; gameweekPoints: number }> }>(`/fantasy/leagues/${encodeURIComponent(leagueId)}/standings${query}`, { auth: true })
-      .then(({ gameweek: week, standings }) => ({
-        leagueId,
-        name: '',
-        gameweek: week,
-        provisional: false,
-        rows: standings.map((row) => ({
+    return this.request<LeagueStandings>(`/fantasy/leagues/${encodeURIComponent(leagueId)}/standings${query}`, { auth: true })
+      .then((result) => ({
+        leagueId: result.leagueId,
+        name: result.name,
+        gameweek: result.gameweek,
+        provisional: result.provisional,
+        rows: result.rows.map((row) => ({
           rank: row.rank,
-          fantasyTeamId: row.fantasyTeamId ?? row.teamId ?? 0,
+          fantasyTeamId: row.fantasyTeamId,
           teamName: row.teamName,
-          username: row.username ?? '',
-          points: gameweek ? row.gameweekPoints : row.totalPoints,
-          overallPoints: row.totalPoints,
-          provisional: row.provisional ?? false,
+          username: row.username,
+          points: row.points,
+          overallPoints: row.overallPoints,
+          provisional: row.provisional,
         })),
       }));
   }
