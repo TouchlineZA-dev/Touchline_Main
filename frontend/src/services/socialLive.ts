@@ -164,6 +164,8 @@ export class LiveRoomClient {
             } else {
                 // Messages come newest first; deliver the new ones oldest first.
                 [...messages].reverse().filter((m) => m.id > this.lastMessageId).forEach((m) => this.handlers.onMessage(m));
+                // A moderator may have hidden a message we already show.
+                messages.filter((m) => m.isHidden && m.id <= this.lastMessageId).forEach((m) => this.handlers.onMessageHidden(m.id));
                 feed.filter((f) => f.id > this.lastFeedId).forEach((f) => this.handlers.onFeed(f, room.score));
             }
             this.lastMessageId = Math.max(this.lastMessageId, ...messages.map((m) => m.id), 0);
