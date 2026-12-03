@@ -49,8 +49,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             setUser(loggedIn);
             setIsAuthModalOpen(false);
             toast.success(`Welcome back, ${loggedIn.username}!`);
-        } catch (err: any) {
-            toast.error(err.message || 'Login failed. Please check your credentials.');
+        } catch (err) {
+            toast.error((err as Error).message || 'Login failed. Please check your credentials.');
             throw err;
         } finally {
             setIsLoading(false);
@@ -64,8 +64,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             setUser(newUser);
             setIsAuthModalOpen(false);
             toast.success(`Account created! Welcome to Touchline SA, ${newUser.username}!`);
-        } catch (err: any) {
-            toast.error(err.message || 'Registration failed.');
+        } catch (err) {
+            toast.error((err as Error).message || 'Registration failed.');
             throw err;
         } finally {
             setIsLoading(false);
@@ -77,8 +77,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             await logoutUser();
             setUser(null);
             toast.info('You have signed out.');
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to sign out.');
+        } catch (err) {
+            toast.error((err as Error).message || 'Failed to sign out.');
         }
     };
 
@@ -88,8 +88,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const updated = await updateFavoriteClub(user.id, clubId);
             setUser(updated);
             toast.success(`Favorite club updated to ${updated.favoriteClub?.name}!`);
-        } catch (err: any) {
-            toast.error(err.message || 'Could not update favorite club.');
+        } catch (err) {
+            toast.error((err as Error).message || 'Could not update favorite club.');
         }
     };
 
@@ -99,8 +99,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
             const updated = await updateFantasyTeamName(user.id, name);
             setUser(updated);
             toast.success(`Team name updated to "${updated.fantasyTeamName}"!`);
-        } catch (err: any) {
-            toast.error(err.message || 'Could not update team name.');
+        } catch (err) {
+            toast.error((err as Error).message || 'Could not update team name.');
         }
     };
 

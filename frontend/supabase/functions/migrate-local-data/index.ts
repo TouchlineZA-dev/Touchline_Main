@@ -81,7 +81,7 @@ serve(async (req) => {
     console.log('Migrating players data...');
     const playersToInsert = enhancedPSLData.map(player => {
       // Generate realistic price based on rating and position
-      let basePrice = player.rating * 1000000; // Base price from rating
+      const basePrice = player.rating * 1000000; // Base price from rating
       
       // Position multipliers
       const positionMultipliers = {

@@ -2,6 +2,7 @@ import React from 'react';
 import { Tabs } from 'expo-router';
 import { Feather, Ionicons } from '@expo/vector-icons';
 import { Fonts } from '@/src/theme/design';
+import { SOCIAL_ENABLED } from '@/src/lib/social/api';
 
 export default function TabLayout() {
   return (
@@ -67,6 +68,17 @@ export default function TabLayout() {
           title: 'Matches',
           tabBarIcon: ({ color }) => (
             <Ionicons name="calendar-outline" size={24} color={String(color)} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="fanzone"
+        options={{
+          title: 'Fan Zone',
+          // Hidden (no tab, no space in the bar) unless EXPO_PUBLIC_SOCIAL_ENABLED=true.
+          href: SOCIAL_ENABLED ? undefined : null,
+          tabBarIcon: ({ color }) => (
+            <Ionicons name="chatbubbles-outline" size={24} color={String(color)} />
           ),
         }}
       />

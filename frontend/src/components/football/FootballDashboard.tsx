@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import {
     ArrowRight,
@@ -7,6 +7,7 @@ import {
     CaretLeft,
     CaretRight,
     ChartBar,
+    ChatsCircle,
     CircleNotch,
     ICON,
     Medal,
@@ -47,9 +48,14 @@ import { useAuth } from '@/context/AuthContext';
 import { AuthModal } from './AuthModal';
 import { MyClubHub } from './MyClubHub';
 import { cn } from '@/lib/utils';
+import { SOCIAL_ENABLED } from '@/services/socialApi';
+import type { FanZoneTarget } from '@/components/social/FanZone';
+
+// Fan Zone (touchline-api's social module) is hidden unless VITE_SOCIAL_ENABLED=true, and its code is only loaded then.
+const FanZone = lazy(() => import('@/components/social/FanZone'));
 
 const REFRESH_MS = 60_000;
-type Screen = 'news' | 'squad' | 'leagues' | 'table' | 'live';
+type Screen = 'news' | 'squad' | 'leagues' | 'table' | 'live' | 'fanzone';
 type PlayerPositionFilter = 'All' | 'GK' | 'DEF' | 'MID' | 'ATT';
 
 const NAV_ITEMS: Array<{ key: Screen; label: string; icon: typeof Newspaper }> = [
@@ -59,6 +65,12 @@ const NAV_ITEMS: Array<{ key: Screen; label: string; icon: typeof Newspaper }> =
     { key: 'table', label: 'PSL Table', icon: Shield },
     { key: 'live', label: 'Live Games', icon: Broadcast }
 ];
+
+/** With Fan Zone on, a 6th item sits next to Live Games. Off, the bar is exactly NAV_ITEMS. */
+const navItems: typeof NAV_ITEMS = SOCIAL_ENABLED
+    ? [...NAV_ITEMS, { key: 'fanzone', label: 'Fan Zone', icon: ChatsCircle }]
+    : NAV_ITEMS;
+const compactNav = navItems.length > 5;
 
 const PLAYER_FILTERS: PlayerPositionFilter[] = ['All', 'GK', 'DEF', 'MID', 'ATT'];
 
@@ -694,8 +706,8 @@ const BottomNav = ({
     liveCount?: number;
 }) => (
     <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border/70 bg-background/95 backdrop-blur">
-        <div className="mx-auto grid max-w-[28rem] grid-cols-5 px-2 py-2">
-            {NAV_ITEMS.map(({ key, label, icon: Icon }) => {
+        <div className={cn('mx-auto grid max-w-[28rem] py-2', compactNav ? 'grid-cols-6 px-1' : 'grid-cols-5 px-2')}>
+            {navItems.map(({ key, label, icon: Icon }) => {
                 const active = screen === key;
                 const hasLive = key === 'live' && liveCount > 0;
                 return (
@@ -704,17 +716,20 @@ const BottomNav = ({
                         type="button"
                         onClick={() => onChange(key)}
                         className={cn(
-                            'relative flex flex-col items-center gap-1.5 rounded-2xl px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors',
+                            compactNav
+                                ? 'relative flex min-w-0 flex-col items-center gap-1 rounded-2xl px-0.5 py-1.5 text-[9px] font-semibold uppercase tracking-normal transition-colors'
+                                : 'relative flex flex-col items-center gap-1.5 rounded-2xl px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide transition-colors',
                             active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
                         )}
                     >
                         <span
                             className={cn(
-                                'relative flex h-11 w-11 items-center justify-center rounded-full transition-colors',
+                                'relative flex items-center justify-center rounded-full transition-colors',
+                                compactNav ? 'h-10 w-10' : 'h-11 w-11',
                                 active ? 'bg-primary/10' : 'bg-transparent'
                             )}
                         >
-                            <Icon size={ICON.nav} weight={active ? 'fill' : 'regular'} />
+                            <Icon size={compactNav ? 24 : ICON.nav} weight={active ? 'fill' : 'regular'} />
                             {hasLive && (
                                 <span className="absolute right-1 top-1 flex h-2.5 w-2.5">
                                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
@@ -722,7 +737,7 @@ const BottomNav = ({
                                 </span>
                             )}
                         </span>
-                        <span className="leading-none">{label}</span>
+                        <span className={compactNav ? 'text-center leading-tight' : 'leading-none'}>{label}</span>
                     </button>
                 );
             })}
@@ -752,6 +767,13 @@ export const FootballDashboard = () => {
     const [selectedSeasonId, setSelectedSeasonId] = useState<number | undefined>();
     const [selectedGameweekIndex, setSelectedGameweekIndex] = useState(-1);
     const [touchStartX, setTouchStartX] = useState<number | null>(null);
+    const [fanZoneTarget, setFanZoneTarget] = useState<FanZoneTarget | null>(null);
+    const clearFanZoneTarget = useCallback(() => setFanZoneTarget(null), []);
+    const discuss = (target: FanZoneTarget) => {
+        setSelectedFixture(null);
+        setFanZoneTarget(target);
+        setScreen('fanzone');
+    };
 
     useEffect(() => {
         let cancelled = false;
@@ -915,6 +937,7 @@ export const FootballDashboard = () => {
                 fixtures={sortedFixtures}
                 standings={standings}
                 onSelectFixture={setSelectedFixture}
+                onDiscussTeam={SOCIAL_ENABLED ? (teamId) => discuss({ kind: 'team', teamId }) : undefined}
             />
 
             <ShellCard className="relative overflow-hidden border-emerald-700/20 bg-[linear-gradient(90deg,rgba(255,255,255,0.08)_0_8%,transparent_8%_16%),linear-gradient(135deg,#2fbf73,#0f8f4e)] text-white">
@@ -1322,6 +1345,21 @@ export const FootballDashboard = () => {
                 return renderTable();
             case 'live':
                 return renderLive();
+            case 'fanzone':
+                return SOCIAL_ENABLED ? (
+                    <Suspense
+                        fallback={
+                            <div className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground">
+                                <CircleNotch className="h-4 w-4 animate-spin" />
+                                Opening Fan Zone…
+                            </div>
+                        }
+                    >
+                        <FanZone fixtures={sortedFixtures} target={fanZoneTarget} onTargetHandled={clearFanZoneTarget} />
+                    </Suspense>
+                ) : (
+                    renderNews()
+                );
             case 'news':
             default:
                 return renderNews();
@@ -1337,7 +1375,11 @@ export const FootballDashboard = () => {
             </main>
 
             <BottomNav screen={screen} onChange={changeScreen} liveCount={liveFixtures.length} />
-            <MatchDetail fixture={selectedFixture} onClose={() => setSelectedFixture(null)} />
+            <MatchDetail
+                fixture={selectedFixture}
+                onClose={() => setSelectedFixture(null)}
+                onDiscuss={SOCIAL_ENABLED ? (fixture) => discuss({ kind: 'fixture', fixtureId: fixture.id }) : undefined}
+            />
             <PlayerPoolDialog open={playerPoolOpen} onOpenChange={setPlayerPoolOpen} />
             <AuthModal />
         </div>

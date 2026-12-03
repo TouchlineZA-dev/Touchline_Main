@@ -40,7 +40,19 @@ import {
     Users,
     UsersThree,
     WarningCircle,
-    XCircle
+    XCircle,
+    // Fan Zone
+    ArrowFatUp,
+    ChatCircle,
+    ChatsCircle,
+    Copy,
+    Flag,
+    PaperPlaneRight,
+    PencilSimple,
+    Plus,
+    SealCheck,
+    ShareNetwork,
+    Target
 } from '@phosphor-icons/react';
 
 export {
@@ -72,7 +84,19 @@ export {
     Users,
     UsersThree,
     WarningCircle,
-    XCircle
+    XCircle,
+    // Fan Zone
+    ArrowFatUp,
+    ChatCircle,
+    ChatsCircle,
+    Copy,
+    Flag,
+    PaperPlaneRight,
+    PencilSimple,
+    Plus,
+    SealCheck,
+    ShareNetwork,
+    Target
 };
 
 /** Sizes from the kit's styling notes. */

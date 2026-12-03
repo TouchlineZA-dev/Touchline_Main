@@ -4,16 +4,18 @@ import { useClubTheme } from '@/context/ClubThemeContext';
 import { ApiFixture, ApiStanding, isFinished, isLive, sastDate, sastTime } from '@/services/touchlineApi';
 import { TeamCrest } from './TeamCrest';
 import { Button } from '@/components/ui/button';
-import { ArrowRight, Calendar, Shield, Trophy } from '@phosphor-icons/react';
+import { ArrowRight, Calendar, ChatsCircle, Shield, Trophy } from '@phosphor-icons/react';
 import { cn } from '@/lib/utils';
 
 interface MyClubHubProps {
     fixtures: ApiFixture[];
     standings: ApiStanding[];
     onSelectFixture: (fixture: ApiFixture) => void;
+    /** Opens the club's Fan Zone thread. Only passed when Fan Zone is on; nothing is shown without it. */
+    onDiscussTeam?: (teamId: number) => void;
 }
 
-export const MyClubHub = ({ fixtures, standings, onSelectFixture }: MyClubHubProps) => {
+export const MyClubHub = ({ fixtures, standings, onSelectFixture, onDiscussTeam }: MyClubHubProps) => {
     const { user, isAuthenticated, openAuthModal } = useAuth();
     const { club } = useClubTheme();
 
@@ -135,6 +137,16 @@ export const MyClubHub = ({ fixtures, standings, onSelectFixture }: MyClubHubPro
                             <span>#{clubStanding.position} on Table</span>
                         </div>
                         <span className="text-[10px] opacity-80">{clubStanding.points} pts · {clubStanding.played} played</span>
+                        {onDiscussTeam && (
+                            <button
+                                type="button"
+                                onClick={() => onDiscussTeam(clubStanding.teamId)}
+                                className="mt-1 flex items-center gap-1 rounded-full bg-white/25 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide hover:bg-white/35"
+                            >
+                                <ChatsCircle size={12} weight="fill" />
+                                Discuss
+                            </button>
+                        )}
                     </div>
                 )}
             </div>
