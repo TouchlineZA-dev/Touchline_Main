@@ -843,7 +843,7 @@ function PointPlayerSlot({ player, opponent }: { player: SquadPlayer & { points:
   return (
     <View style={styles.slotWrap}>
       <View style={[styles.slot, styles.filledSlot]}>
-        <Jersey club={player.club} size={44} />
+        <Jersey club={player.club} size={54} />
         {player.points != null ? <View style={styles.playerPointsBadge}><Text style={styles.playerPointsText}>{player.points}</Text></View> : null}
         {player.isCaptain ? <Text style={styles.captainBadge}>C</Text> : null}
         {player.isViceCaptain ? <Text style={[styles.captainBadge, styles.viceBadge]}>V</Text> : null}
@@ -909,7 +909,7 @@ function PlayerSlot({ player, opponent, captainMode, onPress }: {
   return (
     <TouchableOpacity accessibilityRole="button" accessibilityLabel={player ? `${player.name}, ${opponent ? `versus ${opponent}` : 'next opponent to be confirmed'}` : `Add ${captainMode ? 'captain or vice-captain' : 'player'}`} onPress={onPress} style={styles.slotWrap}>
       <View style={[styles.slot, player && styles.filledSlot]}>
-        {player ? <Jersey club={player.club} size={46} /> : <View style={styles.emptyShirt}><Jersey size={44} /><View style={styles.addBadge}><Ionicons name="add" size={13} color="#174632" /></View></View>}
+        {player ? <Jersey club={player.club} size={56} /> : <View style={styles.emptyShirt}><Jersey size={48} /><View style={styles.addBadge}><Ionicons name="add" size={13} color="#174632" /></View></View>}
         {player?.isCaptain ? <Text style={styles.captainBadge}>C</Text> : null}
         {player?.isViceCaptain ? <Text style={[styles.captainBadge, styles.viceBadge]}>V</Text> : null}
       </View>
@@ -1435,8 +1435,8 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  filledSlot: { width: 54, height: 54, borderRadius: 13, backgroundColor: 'rgba(246,255,249,0.18)', borderWidth: 1, borderColor: 'rgba(246,255,249,0.44)', shadowColor: '#073D28', shadowOffset: { width: 0, height: 3 }, shadowOpacity: 0.22, shadowRadius: 5, elevation: 2 },
-  emptyShirt: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', opacity: 0.88 },
+  filledSlot: { width: 60, height: 58, backgroundColor: 'transparent', borderWidth: 0 },
+  emptyShirt: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center', opacity: 0.88 },
   addBadge: { position: 'absolute', right: -3, bottom: 0, width: 19, height: 19, borderRadius: 10, backgroundColor: '#F4D578', borderWidth: 2, borderColor: 'rgba(10,89,52,0.85)', alignItems: 'center', justifyContent: 'center' },
   emptySlot: {
     width: 25,
