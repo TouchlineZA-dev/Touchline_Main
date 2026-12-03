@@ -38,7 +38,14 @@
           "backgroundColor": "#0A120D"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-1601807448216990~1340736782",
+          "iosAppId": "ca-app-pub-1601807448216990~1779720488"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
