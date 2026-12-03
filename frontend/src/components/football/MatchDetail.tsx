@@ -20,6 +20,7 @@ import { useLiveMatchTimer } from './LiveMatchTimer';
 import { TeamCrest } from './TeamCrest';
 import { Pitch } from './Pitch';
 import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
 import {
     ArrowDown,
     ArrowUp,
@@ -27,12 +28,15 @@ import {
     ICON,
     SoccerBall,
     WarningCircle,
-    XCircle
+    XCircle,
+    ChatsCircle
 } from './icons';
 
 interface MatchDetailProps {
     fixture: ApiFixture | null;
     onClose: () => void;
+    /** Opens the match's Fan Zone thread. Only passed when Fan Zone is on; nothing is shown without it. */
+    onDiscuss?: (fixture: ApiFixture) => void;
 }
 
 /**
@@ -287,7 +291,7 @@ const StatBar = ({ label, home, away }: { label: string; home: number | null; aw
     );
 };
 
-export const MatchDetail = ({ fixture, onClose }: MatchDetailProps) => {
+export const MatchDetail = ({ fixture, onClose, onDiscuss }: MatchDetailProps) => {
     const [detail, setDetail] = useState<ApiMatchDetail | null>(null);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -363,6 +367,12 @@ export const MatchDetail = ({ fixture, onClose }: MatchDetailProps) => {
                         )}
                     </DialogDescription>
                 </DialogHeader>
+                {onDiscuss && fixture && (
+                    <Button variant="outline" size="sm" className="mx-auto rounded-full" onClick={() => onDiscuss(fixture)}>
+                        <ChatsCircle size={16} />
+                        Discuss
+                    </Button>
+                )}
 
                 {loading && (
                     <p className="py-10 text-center text-sm text-muted-foreground">Loading match…</p>
