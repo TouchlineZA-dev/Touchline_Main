@@ -43,8 +43,8 @@ export const AuthModal = () => {
             await login({ emailOrUsername: email || username, password });
             setEmail('');
             setPassword('');
-        } catch (err: any) {
-            setErrorMsg(err.message || 'Login failed.');
+        } catch (err) {
+            setErrorMsg((err as Error).message || 'Login failed.');
         } finally {
             setSubmitting(false);
         }
@@ -66,8 +66,8 @@ export const AuthModal = () => {
             setUsername('');
             setPassword('');
             setFantasyTeamName('');
-        } catch (err: any) {
-            setErrorMsg(err.message || 'Registration failed.');
+        } catch (err) {
+            setErrorMsg((err as Error).message || 'Registration failed.');
         } finally {
             setSubmitting(false);
         }

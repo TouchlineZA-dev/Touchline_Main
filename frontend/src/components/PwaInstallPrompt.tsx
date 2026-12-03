@@ -4,14 +4,20 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DeviceMobile, DownloadSimple, ShareNetwork, X } from '@phosphor-icons/react';
 
+/** Chrome's install prompt event (not in the DOM typings). */
+interface BeforeInstallPromptEvent extends Event {
+    prompt: () => Promise<void>;
+    userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 export const PwaInstallPrompt = () => {
-    const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
+    const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
     const [showPrompt, setShowPrompt] = useState(false);
     const [isIOS, setIsIOS] = useState(false);
 
     useEffect(() => {
         // 1. Check if already installed
-        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as any).standalone;
+        const isStandalone = window.matchMedia('(display-mode: standalone)').matches || (window.navigator as Navigator & { standalone?: boolean }).standalone;
         if (isStandalone) return;
 
         // 2. Detect iOS
@@ -22,7 +28,7 @@ export const PwaInstallPrompt = () => {
         // 3. Android/Desktop: Capture the install prompt
         const handleBeforeInstallPrompt = (e: Event) => {
             e.preventDefault();
-            setDeferredPrompt(e);
+            setDeferredPrompt(e as BeforeInstallPromptEvent);
             // Wait a small delay to not be annoying immediately
             setTimeout(() => setShowPrompt(true), 3000);
         };
