@@ -1,0 +1,24 @@
+/** Times for Fan Zone: relative ("5 min ago") and in the fan's own time zone. */
+export function relativeTime(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return '';
+  const minutes = Math.round((Date.now() - then) / 60000);
+  if (minutes < 1) return 'just now';
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} h ago`;
+  const days = Math.round(hours / 24);
+  if (days <= 7) return `${days} d ago`;
+  return new Date(then).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+}
+
+/** mutedUntil in the fan's own time zone. */
+export function localTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { hour: '2-digit', minute: '2-digit', day: 'numeric', month: 'short' });
+}
+
+/** accuracy is won ÷ (won + lost), 0–1; null until enough Calls are decided. */
+export function accuracyText(accuracy: number | null): string {
+  return accuracy === null ? '–' : `${Math.round(Number(accuracy) * 100)}%`;
+}

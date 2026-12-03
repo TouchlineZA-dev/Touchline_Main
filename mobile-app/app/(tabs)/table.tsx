@@ -10,6 +10,8 @@ import { ApiFixture, ApiPlayer, ApiTeam } from '@/src/lib/api/types';
 import { buildTeamLookup, computeStandings } from '@/src/lib/football';
 import { Brand, Fonts, Shadow } from '@/src/theme/design';
 import { useAuth } from '@/src/lib/auth/AuthContext';
+import { router } from 'expo-router';
+import { SOCIAL_ENABLED } from '@/src/lib/social/api';
 
 type Section = 'Players' | 'Teams' | 'Standings';
 type Venue = 'Overall' | 'Home' | 'Away';
@@ -138,7 +140,18 @@ export default function TableScreen() {
                         <View style={[styles.clubColumnContent, { width: clubColumnWidth }]}>
                           <Text style={styles.position}>{row.position}</Text>
                           <Crest name={row.team} url={row.crestUrl} size={24} />
-                          <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
+                          {SOCIAL_ENABLED && row.teamId != null ? (
+                            // Fan Zone on: the club name opens the team's thread.
+                            <TouchableOpacity
+                              style={{ flexShrink: 1 }}
+                              accessibilityLabel={`Discuss ${row.team}`}
+                              onPress={() => router.push({ pathname: '/social/thread', params: { teamId: String(row.teamId) } })}
+                            >
+                              <Text style={[styles.clubName, { textDecorationLine: 'underline' }]} numberOfLines={1}>{row.team}</Text>
+                            </TouchableOpacity>
+                          ) : (
+                            <Text style={styles.clubName} numberOfLines={1}>{row.team}</Text>
+                          )}
                           {favourite ? <Ionicons name="star" size={13} color="#C59425" /> : null}
                         </View>
                         {[row.played, row.won, row.drawn, row.lost, row.goalsFor, row.goalsAgainst, row.goalDifference > 0 ? `+${row.goalDifference}` : row.goalDifference].map((value, index) => (

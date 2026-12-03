@@ -1,5 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { View, Text, StyleSheet, ScrollView, RefreshControl, PanResponder, TouchableOpacity } from 'react-native';
+import { router } from 'expo-router';
+import { SOCIAL_ENABLED } from '@/src/lib/social/api';
 import { Ionicons } from '@expo/vector-icons';
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
 import { api } from '@/src/lib/api/client';
@@ -147,7 +149,8 @@ export default function LiveGamesScreen() {
                 const hasScore = (match.status === 'Live' || match.status === 'Finished')
                   && match.homeScore != null && match.awayScore != null;
                 return (
-                  <View key={match.id} style={styles.matchCard}>
+                  <React.Fragment key={match.id}>
+                  <View style={styles.matchCard}>
                     <View style={styles.teamCol}>
                       <Text style={styles.teamNameText} numberOfLines={2}>{match.homeTeam}</Text>
                       <Text style={styles.scoreText}>{hasScore ? match.homeScore : '–'}</Text>
@@ -171,6 +174,18 @@ export default function LiveGamesScreen() {
                       <Text style={styles.scoreText}>{hasScore ? match.awayScore : '–'}</Text>
                     </View>
                   </View>
+                  {SOCIAL_ENABLED ? (
+                    // Fan Zone on: open this match's thread.
+                    <TouchableOpacity
+                      style={styles.discuss}
+                      accessibilityLabel={`Discuss ${match.homeTeam} v ${match.awayTeam}`}
+                      onPress={() => router.push({ pathname: '/social/thread', params: { fixtureId: String(match.id) } })}
+                    >
+                      <Ionicons name="chatbubbles-outline" size={14} color={Brand.greenText} />
+                      <Text style={styles.discussText}>Discuss</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                  </React.Fragment>
                 );
               })}
             </View>
@@ -321,6 +336,23 @@ const styles = StyleSheet.create({
     fontSize: 10,
     color: Brand.inkSoft,
     marginTop: 2,
+  },
+  discuss: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    alignSelf: 'flex-end',
+    gap: 4,
+    marginTop: -4,
+    marginBottom: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: '#F2F8F4',
+  },
+  discussText: {
+    fontFamily: Fonts.bodySemi,
+    fontSize: 12,
+    color: Brand.greenText,
   },
   liveText: {
     color: '#DC2626',
