@@ -9,7 +9,7 @@ import { sastDate, sastTime } from '@/services/touchlineApi';
 import type { ApiFixture } from '@/services/touchlineApi';
 import { socialApi, SocialApiError } from '@/services/socialApi';
 import type { Call, CallTemplate } from '@/services/socialApi';
-import { Card, Empty, ErrorCard, InlineRefusal, Loading, Pill, VerifiedTick } from './common';
+import { BlockedCollapse, Card, CharCount, ConfirmDialog, Empty, ErrorCard, InlineRefusal, Loading, Pill, VerifiedTick } from './common';
 import { useSocialFeedback } from './feedback';
 import { relativeTime } from './format';
 import { BackButton } from './Threads';
@@ -27,22 +27,24 @@ export const CallCard = ({ call, onChanged, showFixture = false }: { call: Call;
     const total = call.agreeCount + call.disagreeCount;
     const agreeShare = total > 0 ? Math.round((call.agreeCount / total) * 100) : 50;
 
+    // Optimistic: count the vote at once, roll back if it's refused. One vote per Call, before kickoff.
     const vote = async (side: 'agree' | 'disagree') => {
         if (!(await ensureCanWrite())) return;
+        onChanged?.({ ...call, myVote: side, agreeCount: call.agreeCount + (side === 'agree' ? 1 : 0), disagreeCount: call.disagreeCount + (side === 'disagree' ? 1 : 0) });
         const updated = await run(() => socialApi.voteCall(call.id, side));
-        if (updated) onChanged?.(updated);
+        onChanged?.(updated ?? call);
     };
 
     if (call.isHidden) {
         return <div className="rounded-2xl border border-dashed border-border/70 p-3 text-xs italic text-muted-foreground">Hidden by a moderator</div>;
     }
 
-    return (
+    const card = (
         <div className="rounded-2xl border border-border/70 bg-white p-3 shadow-sm">
             <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                 <span className="flex items-center gap-1 font-semibold text-foreground">
                     {call.author?.username ?? 'Fan'}
-                    <VerifiedTick verified={call.verified} />
+                    <VerifiedTick verified={call.verified} record={{ type: 'call', id: call.id }} />
                 </span>
                 <span className={cn('rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide', STATUS_STYLES[call.status] ?? STATUS_STYLES.void)}>{call.status}</span>
             </div>
@@ -78,8 +80,10 @@ export const CallCard = ({ call, onChanged, showFixture = false }: { call: Call;
                 </Button>
             </div>
             {call.outcomeDetail && <p className="mt-2 text-[11px] text-muted-foreground">{call.outcomeDetail}</p>}
+            {locked && call.status === 'open' && <p className="mt-2 text-[11px] text-muted-foreground">Locked at kickoff · resolved after full time</p>}
         </div>
     );
+    return call.blockedAuthor ? <BlockedCollapse>{card}</BlockedCollapse> : card;
 };
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -186,7 +190,10 @@ const MakeCall = ({ fixture, onCancel, onMade }: { fixture: ApiFixture; onCancel
     const template = templates?.find((t) => t.id === templateId) ?? null;
     const complete = template?.parameters.every((p) => params[p.name]) ?? false;
 
+    const [confirming, setConfirming] = useState(false);
+
     const submit = async () => {
+        setConfirming(false);
         if (!template || !(await ensureCanWrite())) return;
         setSending(true);
         setInline(null);
@@ -244,17 +251,28 @@ const MakeCall = ({ fixture, onCancel, onMade }: { fixture: ApiFixture; onCancel
                         <Slider min={50} max={100} step={5} value={[confidence]} onValueChange={([v]) => setConfidence(v)} />
                     </div>
                     <div>
-                        <Textarea value={reasoning} onChange={(e) => setReasoning(e.target.value)} maxLength={1000} rows={2} placeholder="Why? (optional)" />
+                        <Textarea value={reasoning} onChange={(e) => setReasoning(e.target.value)} maxLength={1000} rows={2} placeholder="Why? (optional)" aria-label="Your reasoning" />
+                        <div className="mt-1 text-right">
+                            <CharCount value={reasoning} max={1000} />
+                        </div>
                         <InlineRefusal error={inline} />
                     </div>
                     <div className="flex gap-2">
                         <Button variant="ghost" className="flex-1" onClick={onCancel}>
                             Cancel
                         </Button>
-                        <Button className="flex-1" disabled={!complete || sending} onClick={submit}>
+                        <Button className="flex-1" disabled={!complete || sending} onClick={() => setConfirming(true)}>
                             {sending ? 'Making…' : 'Make Call'}
                         </Button>
                     </div>
+                    <ConfirmDialog
+                        open={confirming}
+                        title="Lock in this Call?"
+                        body="Calls can’t be edited, withdrawn or removed once they’re made. It’s signed and scored after full time."
+                        confirmLabel="Make Call"
+                        onConfirm={() => void submit()}
+                        onCancel={() => setConfirming(false)}
+                    />
                 </>
             )}
         </Card>

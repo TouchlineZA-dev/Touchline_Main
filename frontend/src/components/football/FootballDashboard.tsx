@@ -751,6 +751,7 @@ export const FootballDashboard = () => {
     const [fixtures, setFixtures] = useState<ApiFixture[]>([]);
     const [standings, setStandings] = useState<ApiStanding[]>([]);
     const [seasonName, setSeasonName] = useState<string | null>(null);
+    const [seasonRef, setSeasonRef] = useState<{ id: number; name: string } | null>(null);
     const [news, setNews] = useState<ApiArticle[]>([]);
     const [newsLoading, setNewsLoading] = useState(true);
     const [newsError, setNewsError] = useState<string | null>(null);
@@ -768,6 +769,16 @@ export const FootballDashboard = () => {
     const [selectedGameweekIndex, setSelectedGameweekIndex] = useState(-1);
     const [touchStartX, setTouchStartX] = useState<number | null>(null);
     const [fanZoneTarget, setFanZoneTarget] = useState<FanZoneTarget | null>(null);
+    // A Fan Zone deep link (#/fanzone/...) opens the Fan Zone screen; Fan Zone itself opens the thread, match or room.
+    useEffect(() => {
+        if (!SOCIAL_ENABLED) return;
+        const handle = () => {
+            if (window.location.hash.startsWith('#/fanzone')) setScreen('fanzone');
+        };
+        handle();
+        window.addEventListener('hashchange', handle);
+        return () => window.removeEventListener('hashchange', handle);
+    }, []);
     const clearFanZoneTarget = useCallback(() => setFanZoneTarget(null), []);
     const discuss = (target: FanZoneTarget) => {
         setSelectedFixture(null);
@@ -790,6 +801,7 @@ export const FootballDashboard = () => {
                 setFixtures(fixtureData.fixtures);
                 setStandings(standingsData.standings);
                 setSeasonName(fixtureData.season?.name ?? standingsData.season?.name ?? null);
+                setSeasonRef(fixtureData.season ? { id: fixtureData.season.id, name: fixtureData.season.name } : null);
                 setCoreError(null);
             } catch (err) {
                 if (!cancelled && initial) setCoreError((err as Error).message);
@@ -1355,7 +1367,7 @@ export const FootballDashboard = () => {
                             </div>
                         }
                     >
-                        <FanZone fixtures={sortedFixtures} target={fanZoneTarget} onTargetHandled={clearFanZoneTarget} />
+                        <FanZone fixtures={sortedFixtures} standings={standings} season={seasonRef} target={fanZoneTarget} onTargetHandled={clearFanZoneTarget} />
                     </Suspense>
                 ) : (
                     renderNews()

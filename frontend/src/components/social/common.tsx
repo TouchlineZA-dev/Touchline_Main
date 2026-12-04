@@ -7,10 +7,10 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth } from '@/context/AuthContext';
 import { cn } from '@/lib/utils';
-import { getSocialToken, SignInRequiredError, SocialApiError } from '@/services/socialApi';
+import { getSocialToken, INLINE_STATE_CODES, SignInRequiredError, SocialApiError, verifyUrl } from '@/services/socialApi';
 import type { Tier } from '@/services/socialApi';
 import { FeedbackContext } from './feedback';
-import { localTime } from './format';
+import { localTime, relativeTime } from './format';
 
 /** Same card as the dashboard's ShellCard, so Fan Zone sits in the app's existing look. */
 export const Card = ({ children, className }: { children: ReactNode; className?: string }) => (
@@ -53,10 +53,21 @@ export const Empty = ({ children }: { children: ReactNode }) => (
 );
 
 /** A small tick when the background verifier has checked the signed record. */
-export const VerifiedTick = ({ verified }: { verified: boolean | null | undefined }) =>
+export const VerifiedTick = ({ verified, record }: { verified: boolean | null | undefined; record?: { type: string; id: number } }) =>
     verified ? (
-        <span className="inline-flex items-center text-primary" title="Verified" aria-label="Verified">
+        <span className="inline-flex items-center gap-1 text-primary" title="Verified: signed and checked" aria-label="Verified">
             <SealCheck size={14} weight="fill" />
+            {record && (
+                <a
+                    href={verifyUrl(record.type, record.id)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[10px] font-semibold underline-offset-2 hover:underline"
+                    onClick={(e) => e.stopPropagation()}
+                >
+                    Verify
+                </a>
+            )}
         </span>
     ) : null;
 
@@ -79,8 +90,10 @@ export const InlineRefusal = ({ error }: { error: SocialApiError | null }) =>
         <div className="mt-2 flex gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-900">
             <WarningCircle size={16} className="mt-0.5 shrink-0" />
             <div>
-                {error.title && <p className="font-semibold">{error.title}</p>}
-                {error.fanMessage && <p>{error.fanMessage}</p>}
+                {error.title && error.title !== 'Conflict' && error.title !== 'Bad request' && <p className="font-semibold">{error.title}</p>}
+                {(error.fanMessage || (!error.title || error.title === 'Conflict' || error.title === 'Bad request' ? error.detail : null)) && (
+                    <p>{error.fanMessage || error.detail}</p>
+                )}
                 {error.mutedUntil && <p className="mt-1 font-medium">You can post again at {localTime(error.mutedUntil)}.</p>}
             </div>
         </div>
@@ -118,7 +131,7 @@ export const SocialFeedbackProvider = ({ children }: { children: ReactNode }) =>
                     askToSignIn();
                 } else if (err instanceof SocialApiError) {
                     if (err.isModal) setModal(err);
-                    else if (err.isInline && opts?.onInline) opts.onInline(err);
+                    else if ((err.isInline || (err.code !== null && INLINE_STATE_CODES.has(err.code))) && opts?.onInline) opts.onInline(err);
                     else if (err.isInline) setModal(err);
                     else if (err.isRateLimited) toast.info('You’re going a bit fast. Give it a moment and try again.');
                     else if (err.needsSignIn) askToSignIn();
@@ -152,3 +165,101 @@ export const SocialFeedbackProvider = ({ children }: { children: ReactNode }) =>
         </FeedbackContext.Provider>
     );
 };
+
+// ---------------------------------------------------------------------------------------------------------------
+// Small shared pieces
+// ---------------------------------------------------------------------------------------------------------------
+
+/** A relative time ("5 min ago") with the full date and time on hover and for screen readers. */
+export const TimeAgo = ({ iso, className }: { iso: string | null | undefined; className?: string }) => {
+    if (!iso) return null;
+    const full = new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+    return (
+        <time dateTime={iso} title={full} aria-label={full} className={className}>
+            {relativeTime(iso)}
+        </time>
+    );
+};
+
+/** Characters used / allowed, under a text box. Turns amber near the limit. */
+export const CharCount = ({ value, max, min }: { value: string; max: number; min?: number }) => {
+    const n = value.trim().length;
+    const short = min !== undefined && n > 0 && n < min;
+    return (
+        <span className={cn('text-[11px] tabular-nums', n > max * 0.9 || short ? 'text-amber-700' : 'text-muted-foreground')} aria-live="polite">
+            {short ? `${min - n} more needed · ` : ''}
+            {n}/{max}
+        </span>
+    );
+};
+
+/** Grey placeholder blocks while something loads. */
+export const Skeleton = ({ rows = 3, className }: { rows?: number; className?: string }) => (
+    <div className={cn('space-y-2', className)} aria-hidden="true">
+        {Array.from({ length: rows }).map((_, i) => (
+            <div key={i} className="h-16 animate-pulse rounded-2xl bg-muted/70" />
+        ))}
+    </div>
+);
+
+/** "Are you sure?" with a clear explanation, for removing, closing, leaving and blocking. */
+export const ConfirmDialog = ({
+    open,
+    title,
+    body,
+    confirmLabel,
+    destructive = false,
+    onConfirm,
+    onCancel
+}: {
+    open: boolean;
+    title: string;
+    body: ReactNode;
+    confirmLabel: string;
+    destructive?: boolean;
+    onConfirm: () => void;
+    onCancel: () => void;
+}) => (
+    <Dialog open={open} onOpenChange={(o) => !o && onCancel()}>
+        <DialogContent className="w-[min(92vw,26rem)]">
+            <DialogHeader>
+                <DialogTitle className="text-left">{title}</DialogTitle>
+                <DialogDescription className="text-left text-sm leading-6 text-foreground/80">{body}</DialogDescription>
+            </DialogHeader>
+            <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={onCancel}>
+                    Cancel
+                </Button>
+                <Button variant={destructive ? 'destructive' : 'default'} onClick={onConfirm}>
+                    {confirmLabel}
+                </Button>
+            </div>
+        </DialogContent>
+    </Dialog>
+);
+
+/** Content from a fan you've blocked: collapsed, with a Show option. */
+export const BlockedCollapse = ({ children, className }: { children: ReactNode; className?: string }) => {
+    const [shown, setShown] = useState(false);
+    if (shown) return <>{children}</>;
+    return (
+        <div className={cn('flex items-center justify-between rounded-2xl border border-dashed border-border/70 px-3 py-2 text-xs text-muted-foreground', className)}>
+            <span>Hidden: you blocked this fan</span>
+            <button type="button" className="min-h-[44px] px-2 font-semibold text-primary" onClick={() => setShown(true)}>
+                Show
+            </button>
+        </div>
+    );
+};
+
+/** On the web, writing needs the app until web sign-in carries a Touchline token. */
+export const WebPostingNote = () => (
+    <p className="rounded-2xl bg-muted/60 px-3 py-2 text-center text-xs text-muted-foreground">Posting on web is coming soon, use the app.</p>
+);
+
+/** A refresh button for screens without pull-to-refresh. */
+export const RefreshButton = ({ onClick, busy }: { onClick: () => void; busy?: boolean }) => (
+    <Button variant="ghost" size="sm" className="min-h-[44px] rounded-full text-xs" onClick={onClick} disabled={busy} aria-label="Refresh">
+        {busy ? 'Refreshing…' : 'Refresh'}
+    </Button>
+);

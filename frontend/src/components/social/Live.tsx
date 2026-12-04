@@ -12,7 +12,10 @@ import { socialApi, SocialApiError } from '@/services/socialApi';
 import type { FeedItem, ReportTarget, Room, RoomMessage } from '@/services/socialApi';
 import { LiveRoomClient } from '@/services/socialLive';
 import type { LiveMode } from '@/services/socialLive';
-import { Card, Empty, ErrorCard, InlineRefusal, Loading, Pill, VerifiedTick } from './common';
+import { BlockedCollapse, Card, ConfirmDialog, Empty, ErrorCard, InlineRefusal, Loading, Pill, VerifiedTick } from './common';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import type { RoomMember } from '@/services/socialApi';
+import { linkUrl } from './links';
 import { useSocialFeedback } from './feedback';
 import { relativeTime } from './format';
 import { ReportDialog } from './ReportDialog';
@@ -166,7 +169,7 @@ const relativeOpen = (iso: string) =>
 const InviteCode = ({ room }: { room: Room }) => {
     const code = room.inviteCode ?? '';
     const share = async () => {
-        const text = `Join my Touchline watch party "${room.name}" with code ${code}`;
+        const text = `Join my Touchline watch party "${room.name}" with code ${code}: ${linkUrl({ kind: 'room', code })}`;
         if (navigator.share) {
             try {
                 await navigator.share({ title: 'Touchline watch party', text });
@@ -208,7 +211,7 @@ const InviteCode = ({ room }: { room: Room }) => {
 // A room: feed and chat, live
 // ---------------------------------------------------------------------------------------------------------------
 
-export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => void }) => {
+export const RoomScreen = ({ roomId, onBack, myUserId = null }: { roomId: number; onBack: () => void; myUserId?: number | null }) => {
     const { run, ensureCanWrite } = useSocialFeedback();
     const [room, setRoom] = useState<Room | null>(null);
     const [messages, setMessages] = useState<RoomMessage[]>([]);
@@ -221,6 +224,11 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
     const [inline, setInline] = useState<SocialApiError | null>(null);
     const [reportTarget, setReportTarget] = useState<{ type: ReportTarget; id: number } | null>(null);
     const client = useRef<LiveRoomClient | null>(null);
+    const [confirm, setConfirm] = useState<'reset' | 'close' | 'leave' | { removeId: number } | null>(null);
+    const [renaming, setRenaming] = useState(false);
+    const [newName, setNewName] = useState('');
+    const [renameInline, setRenameInline] = useState<SocialApiError | null>(null);
+    const [members, setMembers] = useState<RoomMember[] | null>(null);
 
     useEffect(() => {
         let active = true;
@@ -242,6 +250,8 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
             },
             onMessageHidden: (id) => setMessages((current) => current.map((m) => (m.id === id ? { ...m, isHidden: true, body: null } : m))),
             onRoomHidden: () => setHidden(true),
+            onMessageRemoved: (id) => setMessages((current) => current.map((m) => (m.id === id ? { ...m, removed: true, body: null } : m))),
+            onRoomUpdated: (u) => setRoom((r) => (r ? { ...r, name: u.name ?? r.name, closedAt: u.closed ? r.closedAt ?? new Date().toISOString() : r.closedAt, phase: u.closed ? 'closed' : r.phase } : r)),
             onMode: setMode
         });
         client.current = live;
@@ -264,6 +274,51 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
     };
 
     const ordered = useMemo(() => [...feed].sort((a, b) => a.id - b.id), [feed]);
+
+    const doConfirm = async () => {
+        const action = confirm;
+        setConfirm(null);
+        if (!room || !action) return;
+        if (action === 'reset') {
+            const updated = await run(() => socialApi.resetInviteCode(room.id));
+            if (updated) {
+                setRoom(updated);
+                toast.success('New invite code. The old one no longer works.');
+            }
+        } else if (action === 'close') {
+            const updated = await run(() => socialApi.closeRoom(room.id));
+            if (updated) setRoom(updated);
+        } else if (action === 'leave') {
+            const ok = await run(() => socialApi.leaveRoom(room.id).then(() => true));
+            if (ok) {
+                toast.success('You left the room. You can rejoin with the invite code.');
+                onBack();
+            }
+        } else {
+            const before = messages;
+            setMessages((current) => current.map((m) => (m.id === action.removeId ? { ...m, removed: true, body: null } : m)));
+            const removed = await run(() => socialApi.removeMessage(room.id, action.removeId));
+            if (!removed) setMessages(before);
+        }
+    };
+
+    const rename = async () => {
+        if (!room) return;
+        setRenameInline(null);
+        const updated = await run(() => socialApi.renameRoom(room.id, newName.trim()), { onInline: setRenameInline });
+        if (updated) {
+            setRoom(updated);
+            setRenaming(false);
+        }
+    };
+
+    const showMembers = async () => {
+        if (!room) return;
+        const list = await run(() => socialApi.roomMembers(room.id));
+        if (list) setMembers(list);
+    };
+
+    const closed = !!room?.closedAt;
 
     return (
         <div className="space-y-3">
@@ -293,11 +348,45 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
                             <span className="truncate text-right">{room.awayTeam}</span>
                         </div>
                         <p className="mt-1 text-center text-[11px] text-muted-foreground">{phaseLabel(room)}</p>
-                        {room.inviteCode && (
+                        {room.inviteCode && !closed && (
                             <div className="mt-2">
                                 <InviteCode room={room} />
                             </div>
                         )}
+                        {room.kind === 'private' && (
+                            <div className="mt-2 flex flex-wrap gap-2">
+                                <Button variant="outline" size="sm" className="min-h-[44px] rounded-full" onClick={() => void showMembers()}>
+                                    <UsersThree size={14} /> Members
+                                </Button>
+                                {room.isOwner && !closed && (
+                                    <>
+                                        <Button
+                                            variant="outline"
+                                            size="sm"
+                                            className="min-h-[44px] rounded-full"
+                                            onClick={() => {
+                                                setNewName(room.name ?? '');
+                                                setRenaming(true);
+                                            }}
+                                        >
+                                            Rename
+                                        </Button>
+                                        <Button variant="outline" size="sm" className="min-h-[44px] rounded-full" onClick={() => setConfirm('reset')}>
+                                            New invite code
+                                        </Button>
+                                        <Button variant="outline" size="sm" className="min-h-[44px] rounded-full text-destructive" onClick={() => setConfirm('close')}>
+                                            Close room
+                                        </Button>
+                                    </>
+                                )}
+                                {!room.isOwner && room.isMember && (
+                                    <Button variant="outline" size="sm" className="min-h-[44px] rounded-full" onClick={() => setConfirm('leave')}>
+                                        Leave
+                                    </Button>
+                                )}
+                            </div>
+                        )}
+                        {closed && <p className="mt-2 text-center text-xs font-semibold text-muted-foreground">The owner closed this room. You can still read it.</p>}
                     </Card>
 
                     <div className="flex gap-2">
@@ -330,7 +419,8 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
                                 {messages.length === 0 ? (
                                     <p className="py-6 text-center text-sm text-muted-foreground">No messages yet.</p>
                                 ) : (
-                                    messages.map((m) => (
+                                    messages.map((m) => {
+                                        const bubble = (
                                         <div key={m.id} className="group rounded-2xl bg-background px-3 py-2">
                                             <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
                                                 <span className="flex items-center gap-1 font-semibold text-foreground">
@@ -339,16 +429,25 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
                                                 </span>
                                                 <span className="flex items-center gap-2">
                                                     {relativeTime(m.createdAt)}
-                                                    {!m.isHidden && (
+                                                    {!m.isHidden && !m.removed && myUserId !== null && m.author?.userId === myUserId && (
+                                                        <button type="button" className="min-h-[32px] hover:text-foreground" onClick={() => setConfirm({ removeId: m.id })}>
+                                                            Remove
+                                                        </button>
+                                                    )}
+                                                    {!m.isHidden && !m.removed && (
                                                         <button type="button" aria-label="Report message" className="hover:text-foreground" onClick={() => setReportTarget({ type: 'room_message', id: m.id })}>
                                                             <Flag size={12} />
                                                         </button>
                                                     )}
                                                 </span>
                                             </div>
-                                            <p className={cn('mt-0.5 text-sm', m.isHidden && 'italic text-muted-foreground')}>{m.isHidden ? 'Hidden by a moderator' : m.body}</p>
+                                            <p className={cn('mt-0.5 text-sm', (m.isHidden || m.removed) && 'italic text-muted-foreground')}>
+                                                {m.isHidden ? 'Hidden by a moderator' : m.removed ? 'Removed by the author' : m.body}
+                                            </p>
                                         </div>
-                                    ))
+                                        );
+                                        return m.blockedAuthor && !m.removed ? <BlockedCollapse key={m.id}>{bubble}</BlockedCollapse> : bubble;
+                                    })
                                 )}
                             </Card>
                             <div>
@@ -357,11 +456,12 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
                                         value={body}
                                         onChange={(e) => setBody(e.target.value)}
                                         maxLength={500}
-                                        placeholder={room.phase === 'open' ? 'Say something…' : 'Chat is closed'}
-                                        disabled={room.phase !== 'open'}
+                                        placeholder={room.phase === 'open' && !closed ? 'Say something…' : 'Chat is closed'}
+                                        disabled={room.phase !== 'open' || closed}
+                                        aria-label={'Message'}
                                         onKeyDown={(e) => e.key === 'Enter' && body.trim() && void send()}
                                     />
-                                    <Button size="icon" aria-label="Send" disabled={!body.trim() || room.phase !== 'open'} onClick={send}>
+                                    <Button size="icon" aria-label="Send" disabled={!body.trim() || room.phase !== 'open' || closed} onClick={send}>
                                         <PaperPlaneRight size={18} weight="fill" />
                                     </Button>
                                 </div>
@@ -372,6 +472,50 @@ export const RoomScreen = ({ roomId, onBack }: { roomId: number; onBack: () => v
                 </>
             )}
             <ReportDialog target={reportTarget} onClose={() => setReportTarget(null)} />
+            <ConfirmDialog
+                open={confirm !== null}
+                title={confirm === 'reset' ? 'Make a new invite code?' : confirm === 'close' ? 'Close this room for good?' : confirm === 'leave' ? 'Leave this room?' : 'Remove your message?'}
+                body={
+                    confirm === 'reset'
+                        ? 'The old code stops working at once. Everyone already in the room stays.'
+                        : confirm === 'close'
+                          ? 'Nobody can send messages after this, and it can’t be reopened. Everything stays readable.'
+                          : confirm === 'leave'
+                            ? 'You can come back later with the invite code.'
+                            : 'Everyone will see “Removed by the author” instead. The signed record stays in the public ledger.'
+                }
+                confirmLabel={confirm === 'reset' ? 'New code' : confirm === 'close' ? 'Close room' : confirm === 'leave' ? 'Leave' : 'Remove'}
+                destructive={confirm !== 'reset'}
+                onConfirm={() => void doConfirm()}
+                onCancel={() => setConfirm(null)}
+            />
+            <Dialog open={renaming} onOpenChange={(o) => !o && setRenaming(false)}>
+                <DialogContent className="w-[min(92vw,26rem)]">
+                    <DialogHeader>
+                        <DialogTitle className="text-left">Rename room</DialogTitle>
+                    </DialogHeader>
+                    <Input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={60} aria-label="Room name" />
+                    <InlineRefusal error={renameInline} />
+                    <Button disabled={!newName.trim()} onClick={() => void rename()}>
+                        Save
+                    </Button>
+                </DialogContent>
+            </Dialog>
+            <Dialog open={members !== null} onOpenChange={(o) => !o && setMembers(null)}>
+                <DialogContent className="w-[min(92vw,26rem)]">
+                    <DialogHeader>
+                        <DialogTitle className="text-left">Members</DialogTitle>
+                    </DialogHeader>
+                    <div className="max-h-[50vh] divide-y divide-border/70 overflow-y-auto">
+                        {(members ?? []).map((m) => (
+                            <div key={m.userId} className="flex items-center justify-between py-2 text-sm">
+                                <span className="font-semibold">{m.username}</span>
+                                <span className="text-[11px] text-muted-foreground">{m.isOwner ? 'Owner' : `Joined ${relativeTime(m.joinedAt)}`}</span>
+                            </div>
+                        ))}
+                    </div>
+                </DialogContent>
+            </Dialog>
         </div>
     );
 };
