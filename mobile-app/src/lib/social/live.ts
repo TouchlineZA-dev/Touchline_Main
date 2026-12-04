@@ -16,6 +16,10 @@ export interface LiveHandlers {
   onMessage: (message: RoomMessage) => void;
   onFeed: (item: FeedItem, score?: Room['score']) => void;
   onMessageHidden: (messageId: number) => void;
+  /** The author removed a message (no text is sent). */
+  onMessageRemoved?: (messageId: number) => void;
+  /** The owner renamed or closed the private room. */
+  onRoomUpdated?: (update: { name: string | null; closed: boolean }) => void;
   onRoomHidden: () => void;
   onMode: (mode: LiveMode) => void;
 }
@@ -97,6 +101,8 @@ export class LiveRoomClient {
     connection.on('feed', (f: { item: FeedItem; score?: Room['score'] }) => this.handlers.onFeed(f.item, f.score));
     connection.on('message_hidden', (h: { messageId: number }) => this.handlers.onMessageHidden(h.messageId));
     connection.on('room_hidden', () => this.handlers.onRoomHidden());
+    connection.on('message_removed', (r: { messageId: number }) => this.handlers.onMessageRemoved?.(r.messageId));
+    connection.on('room_updated', (u: { name: string | null; closed: boolean }) => this.handlers.onRoomUpdated?.(u));
     connection.onreconnecting(() => this.handlers.onMode('connecting'));
     // Groups don't survive a new connection: join again and refill any gap from the snapshot.
     connection.onreconnected(() => {
@@ -156,6 +162,8 @@ export class LiveRoomClient {
         // Messages come newest first; deliver the new ones oldest first.
         [...messages].reverse().filter((m) => m.id > this.lastMessageId).forEach((m) => this.handlers.onMessage(m));
         messages.filter((m) => m.isHidden && m.id <= this.lastMessageId).forEach((m) => this.handlers.onMessageHidden(m.id));
+        messages.filter((m) => m.removed && m.id <= this.lastMessageId).forEach((m) => this.handlers.onMessageRemoved?.(m.id));
+        if (room.closedAt) this.handlers.onRoomUpdated?.({ name: room.name, closed: true });
         feed.filter((f) => f.id > this.lastFeedId).forEach((f) => this.handlers.onFeed(f, room.score));
       }
       this.lastMessageId = Math.max(this.lastMessageId, ...messages.map((m) => m.id), 0);

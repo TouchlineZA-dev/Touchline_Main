@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Modal, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Modal, ScrollView, Share, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 
@@ -8,7 +8,9 @@ import { useApi } from '@/src/lib/api/useApi';
 import { EDIT_WINDOW_MS, Post, ReportTarget, Revision, SocialApiError, socialApi, ThreadKind } from '@/src/lib/social/api';
 import { useSocialFeedback } from '@/src/lib/social/feedback';
 import { relativeTime } from '@/src/lib/social/format';
-import { Button, Empty, ErrorNote, InlineRefusal, Loading, Pill, PillRow, social, VerifiedTick } from './ui';
+import { appLink } from '@/src/lib/social/helpers';
+import { CallCard } from './Calls';
+import { BlockedCollapse, Button, ConfirmSheet, Empty, ErrorNote, InlineRefusal, Pill, PillRow, Skeleton, social, TimeAgo, VerifiedTick } from './ui';
 
 const KINDS: { key: ThreadKind | undefined; label: string }[] = [
   { key: undefined, label: 'All' },
@@ -21,7 +23,15 @@ const KINDS: { key: ThreadKind | undefined; label: string }[] = [
 /** Threads, newest activity first, with a filter and New. */
 export function ThreadList() {
   const [kind, setKind] = useState<ThreadKind | undefined>(undefined);
-  const { data, error, loading, reload } = useApi(() => socialApi.threads({ kind }), [kind]);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
+  const { data, error, loading, reload } = useApi(() => socialApi.threads({ kind, q: query || undefined }), [kind, query]);
+
+  // Search titles once at least 2 characters are typed (after a short pause).
+  useEffect(() => {
+    const t = setTimeout(() => setQuery(search.trim().length >= 2 ? search.trim() : ''), 300);
+    return () => clearTimeout(t);
+  }, [search]);
 
   return (
     <View>
@@ -32,6 +42,16 @@ export function ThreadList() {
           <Text style={styles.newText}>New</Text>
         </TouchableOpacity>
       </View>
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search threads"
+        placeholderTextColor={Brand.muted}
+        style={[social.input, { marginTop: 8 }]}
+        accessibilityLabel="Search thread titles"
+        returnKeyType="search"
+        maxLength={100}
+      />
       <PillRow style={{ marginTop: 8 }}>
         {KINDS.map((k) => (
           <Pill key={k.label} label={k.label} active={kind === k.key} onPress={() => setKind(k.key)} />
@@ -40,9 +60,9 @@ export function ThreadList() {
       {error ? (
         <ErrorNote message={`Could not load threads: ${error.message}`} onRetry={reload} />
       ) : loading && !data ? (
-        <Loading label="Loading threads…" />
+        <Skeleton rows={4} />
       ) : !data || data.items.length === 0 ? (
-        <Empty text="No threads here yet. Start one!" />
+        <Empty text={query ? `No threads match “${query}”. Tap New to start one.` : 'No threads here yet. Tap New to start one.'} />
       ) : (
         data.items.map((thread) => (
           <TouchableOpacity key={thread.id} style={social.card} onPress={() => router.push({ pathname: '/social/thread', params: { id: String(thread.id) } })}>
@@ -50,7 +70,7 @@ export function ThreadList() {
               <View style={social.kind}>
                 <Text style={social.kindText}>{thread.kind}</Text>
               </View>
-              <Text style={social.meta}>{relativeTime(thread.lastPostAt ?? thread.createdAt)}</Text>
+              <TimeAgo iso={thread.lastPostAt ?? thread.createdAt} />
             </View>
             <View style={[social.row, { marginTop: 8 }]}>
               <Text style={[social.title, { flexShrink: 1 }]} numberOfLines={2}>
@@ -77,6 +97,7 @@ export function PostCard({
   onChanged,
   onReport,
   isReply = false,
+  onOpenUser,
 }: {
   post: Post;
   myUserId: number | null;
@@ -84,6 +105,7 @@ export function PostCard({
   onChanged: (post: Post) => void;
   onReport: (type: ReportTarget, id: number) => void;
   isReply?: boolean;
+  onOpenUser?: (userId: number) => void;
 }) {
   const { run, ensureCanWrite } = useSocialFeedback();
   const [editing, setEditing] = useState(false);
@@ -95,11 +117,18 @@ export function PostCard({
   const [replyInline, setReplyInline] = useState<SocialApiError | null>(null);
   const [revisions, setRevisions] = useState<Revision[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmRemove, setConfirmRemove] = useState(false);
 
   const mine = myUserId !== null && post.author?.userId === myUserId;
-  // Read the clock when the fan taps Edit, not while rendering.
-  const [canEditAtOpen] = useState(() => Date.now() - Date.parse(post.createdAt) < EDIT_WINDOW_MS);
-  const canEdit = mine && !post.isHidden && post.kind !== 'call' && canEditAtOpen;
+  // Minutes left to edit, read when the card mounts and every 30 seconds after.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(t);
+  }, []);
+  const editLeftMs = EDIT_WINDOW_MS - (now - Date.parse(post.createdAt));
+  const canEdit = mine && !post.isHidden && !post.removed && post.kind === 'take' && editLeftMs > 0;
+  const canRemove = mine && !post.isHidden && !post.removed && post.kind === 'take';
 
   if (post.isHidden) {
     return (
@@ -109,11 +138,25 @@ export function PostCard({
     );
   }
 
+  // Optimistic: show the vote at once and roll back if it's refused.
   const vote = async () => {
     if (!(await ensureCanWrite())) return;
-    const result = await run(() => socialApi.vote(post.id, !post.upvotedByMe));
-    if (result) onChanged({ ...post, upvotes: result.upvotes, upvotedByMe: result.upvotedByMe });
+    const before = post;
+    const up = !post.upvotedByMe;
+    onChanged({ ...post, upvotedByMe: up, upvotes: post.upvotes + (up ? 1 : -1) });
+    const result = await run(() => socialApi.vote(post.id, up));
+    onChanged(result ? { ...before, upvotes: result.upvotes, upvotedByMe: result.upvotedByMe } : before);
   };
+
+  const remove = async () => {
+    setConfirmRemove(false);
+    const before = post;
+    onChanged({ ...post, removed: true, body: null });
+    const result = await run(() => socialApi.removePost(post.id));
+    onChanged(result ? { ...before, ...result } : before);
+  };
+
+  const share = () => Share.share({ message: `A take on Touchline Fan Zone: ${appLink(`thread?id=${threadId}&post=${post.id}`)}` }).catch(() => undefined);
 
   const saveEdit = async () => {
     setBusy(true);
@@ -154,15 +197,28 @@ export function PostCard({
     if (result) setRevisions(result);
   };
 
-  return (
+  const card = (
     <View style={[social.card, isReply && styles.reply]}>
       <View style={[social.row, { justifyContent: 'space-between' }]}>
-        <View style={social.row}>
-          <Text style={social.metaStrong}>{post.author?.username ?? 'Fan'}</Text>
-          <VerifiedTick verified={post.verified} />
+        <View style={[social.row, { flexShrink: 1, flexWrap: 'wrap' }]}>
+          {post.removed ? (
+            <Text style={[social.meta, { fontStyle: 'italic' }]}>Removed by the author</Text>
+          ) : post.author && onOpenUser ? (
+            <TouchableOpacity onPress={() => onOpenUser(post.author!.userId)} accessibilityRole="link">
+              <Text style={social.metaStrong}>{post.author.username}</Text>
+            </TouchableOpacity>
+          ) : (
+            <Text style={social.metaStrong}>{post.author?.username ?? 'Fan'}</Text>
+          )}
+          {post.kind === 'switch' ? (
+            <View style={styles.switchTag}>
+              <Text style={styles.switchText}>Half-time switch</Text>
+            </View>
+          ) : null}
+          {!post.removed ? <VerifiedTick verified={post.verified} record={{ type: 'post', id: post.id }} /> : null}
         </View>
         <View style={social.row}>
-          <Text style={social.meta}>{relativeTime(post.createdAt)}</Text>
+          <TimeAgo iso={post.createdAt} />
           {post.editedAt ? (
             <TouchableOpacity onPress={showRevisions} accessibilityRole="button">
               <Text style={[social.meta, { textDecorationLine: 'underline' }]}> · edited</Text>
@@ -171,12 +227,9 @@ export function PostCard({
         </View>
       </View>
 
-      {post.call ? (
-        <View style={styles.call}>
-          <Text style={[social.metaStrong, { color: Brand.greenText }]}>Call · {post.call.description}</Text>
-          <Text style={social.meta}>
-            {post.call.confidence}% confident · {post.call.agreeCount} agree · {post.call.disagreeCount} disagree · {post.call.status}
-          </Text>
+      {post.call && !post.removed ? (
+        <View style={{ marginTop: 8 }}>
+          <CallCard call={post.call} locked={Date.parse(post.call.locksAt) <= now} onChanged={(call) => onChanged({ ...post, call })} />
         </View>
       ) : null}
 
@@ -189,7 +242,7 @@ export function PostCard({
             <Button label="Save" onPress={saveEdit} disabled={!editBody.trim() || busy} />
           </View>
         </View>
-      ) : post.body ? (
+      ) : post.body && !post.call ? (
         <Text style={[social.body, { marginTop: 8 }]}>{post.body}</Text>
       ) : null}
 
@@ -210,15 +263,26 @@ export function PostCard({
           </TouchableOpacity>
         ) : null}
         {canEdit && !editing ? (
-          <TouchableOpacity style={social.action} onPress={() => setEditing(true)}>
+          <TouchableOpacity style={social.action} onPress={() => setEditing(true)} accessibilityHint="You can edit for 15 minutes after posting">
             <Ionicons name="create-outline" size={15} color={Brand.inkSoft} />
-            <Text style={social.actionText}>Edit</Text>
+            <Text style={social.actionText}>Edit · {Math.max(1, Math.ceil(editLeftMs / 60000))} min left</Text>
           </TouchableOpacity>
         ) : null}
-        <TouchableOpacity style={[social.action, { marginLeft: 'auto' }]} onPress={() => onReport('post', post.id)} accessibilityLabel="Report">
-          <Ionicons name="flag-outline" size={15} color={Brand.inkSoft} />
-          <Text style={social.actionText}>Report</Text>
+        {canRemove ? (
+          <TouchableOpacity style={social.action} onPress={() => setConfirmRemove(true)}>
+            <Ionicons name="close-circle-outline" size={15} color={Brand.inkSoft} />
+            <Text style={social.actionText}>Remove</Text>
+          </TouchableOpacity>
+        ) : null}
+        <TouchableOpacity style={[social.action, { marginLeft: 'auto' }]} onPress={share} accessibilityLabel="Share post">
+          <Ionicons name="share-social-outline" size={15} color={Brand.inkSoft} />
         </TouchableOpacity>
+        {!post.removed ? (
+          <TouchableOpacity style={social.action} onPress={() => onReport('post', post.id)} accessibilityLabel="Report">
+            <Ionicons name="flag-outline" size={15} color={Brand.inkSoft} />
+            <Text style={social.actionText}>Report</Text>
+          </TouchableOpacity>
+        ) : null}
       </View>
 
       {replying ? (
@@ -238,8 +302,19 @@ export function PostCard({
           isReply
           onChanged={(p) => setReplies((current) => (current ?? []).map((r) => (r.id === p.id ? { ...r, ...p } : r)))}
           onReport={onReport}
+          onOpenUser={onOpenUser}
         />
       ))}
+
+      <ConfirmSheet
+        visible={confirmRemove}
+        title="Remove your take?"
+        body="Readers will see “Removed by the author” instead of your words, and replies stay. The signed record stays in the public ledger, so this can’t be undone."
+        confirmLabel="Remove"
+        destructive
+        onConfirm={() => void remove()}
+        onCancel={() => setConfirmRemove(false)}
+      />
 
       <Modal visible={revisions !== null} transparent animationType="fade" onRequestClose={() => setRevisions(null)}>
         <View style={styles.backdrop}>
@@ -261,6 +336,7 @@ export function PostCard({
       </Modal>
     </View>
   );
+  return post.blockedAuthor && !post.removed ? <BlockedCollapse>{card}</BlockedCollapse> : card;
 }
 
 const styles = StyleSheet.create({
@@ -268,7 +344,8 @@ const styles = StyleSheet.create({
   newText: { fontFamily: Fonts.bodySemi, fontSize: 13, color: '#FFFFFF' },
   hidden: { borderRadius: 12, borderWidth: 1, borderStyle: 'dashed', borderColor: '#D6E6DC', padding: 12, marginBottom: 10 },
   reply: { marginLeft: 18, marginTop: 8, marginBottom: 0, backgroundColor: '#F7FAF8', shadowOpacity: 0, elevation: 0 },
-  call: { marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#F2F8F4' },
+  switchTag: { borderRadius: 999, backgroundColor: '#FDF1D8', paddingHorizontal: 6, paddingVertical: 1, marginLeft: 6 },
+  switchText: { fontFamily: Fonts.bodyBold, fontSize: 9, color: '#8A5A00', textTransform: 'uppercase' },
   backdrop: { flex: 1, backgroundColor: 'rgba(17,17,17,0.45)', justifyContent: 'center', padding: 22 },
   sheet: { backgroundColor: '#FFFFFF', borderRadius: 16, padding: 18, ...Shadow },
   sheetTitle: { fontFamily: Fonts.headingBold, fontSize: 20, color: Brand.ink, marginBottom: 8 },

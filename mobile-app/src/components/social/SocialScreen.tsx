@@ -4,7 +4,7 @@ import { Redirect, router } from 'expo-router';
 
 import { TouchlineHeader } from '@/src/components/TouchlineHeader';
 import { Brand, Fonts, Shadow } from '@/src/theme/design';
-import { getSocialToken, REPORT_REASONS, ReportTarget, SignInRequiredError, SOCIAL_ENABLED, SocialApiError, socialApi } from '@/src/lib/social/api';
+import { getSocialToken, INLINE_STATE_CODES, REPORT_REASONS, ReportTarget, SignInRequiredError, SOCIAL_ENABLED, SocialApiError, socialApi } from '@/src/lib/social/api';
 import { FeedbackContext, useSocialFeedback } from '@/src/lib/social/feedback';
 import { localTime } from '@/src/lib/social/format';
 import { useAuth } from '@/src/lib/auth/AuthContext';
@@ -60,7 +60,7 @@ function SocialFeedbackProvider({ children }: { children: React.ReactNode }) {
         if (err instanceof SignInRequiredError) askToSignIn();
         else if (err instanceof SocialApiError) {
           if (err.isModal) setModal(err);
-          else if (err.isInline && opts?.onInline) opts.onInline(err);
+          else if ((err.isInline || (err.code !== null && INLINE_STATE_CODES.has(err.code))) && opts?.onInline) opts.onInline(err);
           else if (err.isInline) setModal(err);
           else if (err.isRateLimited) showNote('You’re going a bit fast. Give it a moment and try again.');
           else if (err.needsSignIn) askToSignIn();

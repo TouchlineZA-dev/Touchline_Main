@@ -4,6 +4,7 @@ import { Ionicons } from '@expo/vector-icons';
 
 import { Room } from '@/src/lib/social/api';
 import { Brand, Fonts } from '@/src/theme/design';
+import { appLink } from '@/src/lib/social/helpers';
 import { social } from './ui';
 
 export function phaseLabel(room: Room): string {
@@ -16,7 +17,7 @@ export function phaseLabel(room: Room): string {
 }
 
 export async function shareInvite(room: Room) {
-  await Share.share({ message: `Join my Touchline watch party "${room.name}" with code ${room.inviteCode}` });
+  await Share.share({ message: `Join my Touchline watch party "${room.name}" with code ${room.inviteCode}: ${appLink(`join?code=${room.inviteCode}`)}` });
 }
 
 export function InviteCode({ room }: { room: Room }) {

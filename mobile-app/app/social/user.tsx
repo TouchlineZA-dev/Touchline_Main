@@ -1,12 +1,13 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { UserCalls } from '@/src/components/social/Calls';
 import { SocialScreen } from '@/src/components/social/SocialScreen';
-import { BackLink, ErrorNote, Loading, social, TierBadge } from '@/src/components/social/ui';
+import { BackLink, Button, ConfirmSheet, ErrorNote, Skeleton, social, TierBadge } from '@/src/components/social/ui';
 import { useApi } from '@/src/lib/api/useApi';
-import { socialApi } from '@/src/lib/social/api';
+import { getSocialToken, socialApi } from '@/src/lib/social/api';
+import { useSocialFeedback } from '@/src/lib/social/feedback';
 import { accuracyText } from '@/src/lib/social/format';
 import { Brand, Fonts } from '@/src/theme/design';
 
@@ -22,14 +23,44 @@ export default function UserRoute() {
 function UserScreen() {
   const { userId } = useLocalSearchParams<{ userId: string }>();
   const { data: rep, error, loading } = useApi(() => socialApi.reputation(Number(userId)), [userId]);
+  const { run, ensureCanWrite } = useSocialFeedback();
+  const [myUserId, setMyUserId] = useState<number | null>(null);
+  const [blocked, setBlocked] = useState<boolean | null>(null);
+  const [confirmBlock, setConfirmBlock] = useState(false);
+
+  // Whether I've blocked this fan (blocks are private, so only with a token).
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      if (!(await getSocialToken())) return;
+      const me = await socialApi.me().catch(() => null);
+      if (!active || !me) return;
+      setMyUserId(me.userId);
+      if (me.userId === Number(userId)) return;
+      const list = await socialApi.blocks().catch(() => null);
+      if (active && list) setBlocked(list.some((b) => b.userId === Number(userId)));
+    })();
+    return () => {
+      active = false;
+    };
+  }, [userId]);
+
+  const toggleBlock = async () => {
+    setConfirmBlock(false);
+    if (!(await ensureCanWrite())) return;
+    const next = !blocked;
+    setBlocked(next);
+    const ok = await run(() => (next ? socialApi.block(Number(userId)).then(() => true) : socialApi.unblock(Number(userId)).then(() => true)));
+    if (!ok) setBlocked(!next);
+  };
 
   return (
     <ScrollView contentContainerStyle={social.scroll}>
-      <BackLink label="Leaderboard" />
+      <BackLink label="Back" />
       {error ? (
         <ErrorNote message={`Could not load this fan: ${error.message}`} />
       ) : loading || !rep ? (
-        <Loading label="Loading fan…" />
+        <Skeleton rows={2} />
       ) : (
         <>
           <View style={social.card}>
@@ -37,6 +68,9 @@ function UserScreen() {
               <Text style={[social.title, { fontSize: 20 }]}>{rep.username}</Text>
               <TierBadge tier={rep.season.tier} />
             </View>
+            {myUserId !== null && myUserId !== Number(userId) && blocked !== null ? (
+              <Button label={blocked ? 'Unblock' : 'Block'} ghost onPress={() => (blocked ? void toggleBlock() : setConfirmBlock(true))} style={{ alignSelf: 'flex-start', marginTop: 10 }} />
+            ) : null}
             <View style={[social.row, { gap: 8, marginTop: 12 }]}>
               {([
                 ['Season', rep.season],
@@ -56,6 +90,15 @@ function UserScreen() {
           <UserCalls userId={Number(userId)} emptyText="No Calls yet." />
         </>
       )}
+      <ConfirmSheet
+        visible={confirmBlock}
+        title={`Block ${rep?.username ?? 'this fan'}?`}
+        body="Their posts, Calls and messages are collapsed for you, with a Show option. It’s private: they aren’t told. You can unblock any time from Me."
+        confirmLabel="Block"
+        destructive
+        onConfirm={() => void toggleBlock()}
+        onCancel={() => setConfirmBlock(false)}
+      />
     </ScrollView>
   );
 }

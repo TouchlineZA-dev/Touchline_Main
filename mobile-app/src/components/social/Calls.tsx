@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { router } from 'expo-router';
 
 import { useApi } from '@/src/lib/api/useApi';
@@ -7,7 +7,7 @@ import { Call, LeaderboardRow, SocialApiError, socialApi } from '@/src/lib/socia
 import { useSocialFeedback } from '@/src/lib/social/feedback';
 import { accuracyText, relativeTime } from '@/src/lib/social/format';
 import { Brand, Fonts } from '@/src/theme/design';
-import { Button, Empty, ErrorNote, InlineRefusal, Loading, Pill, PillRow, social, TierBadge, VerifiedTick } from './ui';
+import { BlockedCollapse, Button, CharCount, ConfirmSheet, Empty, ErrorNote, InlineRefusal, Loading, Pill, PillRow, Skeleton, social, TierBadge, VerifiedTick } from './ui';
 
 const STATUS: Record<string, { bg: string; fg: string }> = {
   open: { bg: '#E8F5EC', fg: Brand.greenText },
@@ -23,22 +23,24 @@ export function CallCard({ call, onChanged, locked }: { call: Call; onChanged?: 
   const closed = locked || call.status !== 'open' || call.myVote !== null;
   const status = STATUS[call.status] ?? STATUS.void;
 
+  // Optimistic: count the vote at once and roll back if it's refused. One vote per Call, before kickoff.
   const vote = async (side: 'agree' | 'disagree') => {
     if (!(await ensureCanWrite())) return;
+    onChanged?.({ ...call, myVote: side, agreeCount: call.agreeCount + (side === 'agree' ? 1 : 0), disagreeCount: call.disagreeCount + (side === 'disagree' ? 1 : 0) });
     const updated = await run(() => socialApi.voteCall(call.id, side));
-    if (updated) onChanged?.(updated);
+    onChanged?.(updated ?? call);
   };
 
   if (call.isHidden) {
     return <Empty text="Hidden by a moderator" />;
   }
 
-  return (
+  const card = (
     <View style={social.card}>
       <View style={[social.row, { justifyContent: 'space-between' }]}>
         <View style={social.row}>
           <Text style={social.metaStrong}>{call.author?.username ?? 'Fan'}</Text>
-          <VerifiedTick verified={call.verified} />
+          <VerifiedTick verified={call.verified} record={{ type: 'call', id: call.id }} />
         </View>
         <View style={{ borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2, backgroundColor: status.bg }}>
           <Text style={{ fontFamily: Fonts.bodyBold, fontSize: 10, textTransform: 'uppercase', color: status.fg }}>{call.status}</Text>
@@ -58,8 +60,10 @@ export function CallCard({ call, onChanged, locked }: { call: Call; onChanged?: 
         <Button label={`Disagree · ${call.disagreeCount}`} ghost={call.myVote !== 'disagree'} disabled={closed} onPress={() => vote('disagree')} style={{ flex: 1 }} />
       </View>
       {call.outcomeDetail ? <Text style={[social.meta, { marginTop: 6 }]}>{call.outcomeDetail}</Text> : null}
+      {locked && call.status === 'open' ? <Text style={[social.meta, { marginTop: 6 }]}>Locked at kickoff · resolved after full time</Text> : null}
     </View>
   );
+  return call.blockedAuthor ? <BlockedCollapse>{card}</BlockedCollapse> : card;
 }
 
 export function MakeCall({ fixtureId, homeTeam, awayTeam, onMade, onCancel }: { fixtureId: number; homeTeam: string; awayTeam: string; onMade: (call: Call) => void; onCancel: () => void }) {
@@ -76,7 +80,10 @@ export function MakeCall({ fixtureId, homeTeam, awayTeam, onMade, onCancel }: { 
   const complete = template?.parameters.every((p) => params[p.name]) ?? false;
   const valueLabel = (value: string) => (value === 'home' ? homeTeam : value === 'away' ? awayTeam : value.replace(/_/g, ' '));
 
+  const [confirming, setConfirming] = useState(false);
+
   const submit = async () => {
+    setConfirming(false);
     if (!template || !(await ensureCanWrite())) return;
     setSending(true);
     setInline(null);
@@ -123,12 +130,21 @@ export function MakeCall({ fixtureId, homeTeam, awayTeam, onMade, onCancel }: { 
           </TouchableOpacity>
         ))}
       </View>
-      <TextInput value={reasoning} onChangeText={setReasoning} maxLength={1000} multiline placeholder="Why? (optional)" placeholderTextColor={Brand.muted} style={[social.input, { minHeight: 60 }]} />
+      <TextInput value={reasoning} onChangeText={setReasoning} maxLength={1000} multiline placeholder="Why? (optional)" placeholderTextColor={Brand.muted} style={[social.input, { minHeight: 60 }]} accessibilityLabel="Your reasoning" />
+      <CharCount value={reasoning} max={1000} />
       <InlineRefusal error={inline} />
       <View style={[social.row, { gap: 10, marginTop: 12 }]}>
         <Button label="Cancel" ghost onPress={onCancel} style={{ flex: 1 }} />
-        <Button label={sending ? 'Making…' : 'Make Call'} onPress={submit} disabled={!complete || sending} style={{ flex: 1 }} />
+        <Button label={sending ? 'Making…' : 'Make Call'} onPress={() => setConfirming(true)} disabled={!complete || sending} style={{ flex: 1 }} />
       </View>
+      <ConfirmSheet
+        visible={confirming}
+        title="Lock in this Call?"
+        body="Calls can’t be edited, withdrawn or removed once they’re made. It’s signed and scored after full time."
+        confirmLabel="Make Call"
+        onConfirm={() => void submit()}
+        onCancel={() => setConfirming(false)}
+      />
     </View>
   );
 }
@@ -170,9 +186,23 @@ export function UserCalls({ userId, emptyText }: { userId: number; emptyText: st
   );
 }
 
-export function Leaderboard() {
+export function Leaderboard({ clubs = [] }: { clubs?: { id: number; name: string }[] }) {
   const [period, setPeriod] = useState<'season' | 'week'>('season');
-  const { data, error, loading, reload } = useApi(() => socialApi.leaderboard(period), [period]);
+  const [clubId, setClubId] = useState<number | undefined>(undefined);
+  const [clubFilter, setClubFilter] = useState(true);
+  const { data, error, loading, reload } = useApi(
+    () =>
+      socialApi.leaderboard(period, clubId).catch((e) => {
+        // The club filter needs a newer database: hide it and show everyone.
+        if (e instanceof SocialApiError && e.code === 'schema_not_ready' && clubId !== undefined) {
+          setClubFilter(false);
+          setClubId(undefined);
+          return socialApi.leaderboard(period);
+        }
+        throw e;
+      }),
+    [period, clubId],
+  );
 
   return (
     <View>
@@ -180,10 +210,18 @@ export function Leaderboard() {
         <Pill label="Season" active={period === 'season'} onPress={() => setPeriod('season')} />
         <Pill label="This week" active={period === 'week'} onPress={() => setPeriod('week')} />
       </PillRow>
+      {clubFilter && clubs.length > 0 ? (
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }} contentContainerStyle={{ gap: 8 }}>
+          <Pill label="All fans" active={clubId === undefined} onPress={() => setClubId(undefined)} />
+          {clubs.map((c) => (
+            <Pill key={c.id} label={`${c.name} fans`} active={clubId === c.id} onPress={() => setClubId(c.id)} />
+          ))}
+        </ScrollView>
+      ) : null}
       {error ? (
         <ErrorNote message={`Could not load the leaderboard: ${error.message}`} onRetry={reload} />
       ) : loading && !data ? (
-        <Loading label="Loading leaderboard…" />
+        <Skeleton rows={5} />
       ) : !data || data.items.length === 0 ? (
         <Empty text="No resolved Calls yet. Make a Call to get on the board." />
       ) : (
