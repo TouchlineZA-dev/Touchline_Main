@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Modal, Platform, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Redirect, router } from 'expo-router';
 
@@ -16,14 +16,33 @@ import { Button, InlineRefusal, social } from './ui';
  */
 export function SocialScreen({ children }: { children: React.ReactNode }) {
   if (!SOCIAL_ENABLED) return <Redirect href="/" />;
+  return <SocialScreenBody>{children}</SocialScreenBody>;
+}
+
+// Local testing only: the test-fan switcher. Release bundles fold `__DEV__` to false and drop the require.
+let DevFanSwitcher: React.ComponentType | null = null;
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- a require inside `if (__DEV__)` is dropped from release bundles; an import would not be
+if (__DEV__) DevFanSwitcher = (require('./DevFanSwitcher') as typeof import('./DevFanSwitcher')).default;
+
+function SocialScreenBody({ children }: { children: React.ReactNode }) {
+  // Remounted (so every list reloads) when the local test fan changes; never changes in a release build.
+  const [fanVersion, setFanVersion] = useState(0);
+  useEffect(() => {
+    if (__DEV__) {
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- a require inside `if (__DEV__)` is dropped from release bundles; an import would not be
+      return (require('@/src/lib/social/devFans') as typeof import('@/src/lib/social/devFans')).onDevFanChange(() => setFanVersion((v) => v + 1));
+    }
+    return undefined;
+  }, []);
   return (
     <View style={social.screen}>
       <TouchlineHeader />
       <SocialFeedbackProvider>
-        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <KeyboardAvoidingView key={fanVersion} style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
           {children}
         </KeyboardAvoidingView>
       </SocialFeedbackProvider>
+      {DevFanSwitcher ? <DevFanSwitcher /> : null}
     </View>
   );
 }

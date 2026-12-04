@@ -41,10 +41,16 @@ export async function recentGameweekIds(): Promise<number[]> {
 }
 
 /**
- * The Supabase session's access token. Local testing only: in a development build, EXPO_PUBLIC_SOCIAL_DEV_TOKEN (a
- * token signed by your local API's secret) is used when there's no session. Release builds never read it.
+ * The Supabase session's access token. Local testing only: in a development build, the selected local test fan
+ * (./devFans, from EXPO_PUBLIC_SOCIAL_DEV_FANS) comes first, and EXPO_PUBLIC_SOCIAL_DEV_TOKEN is used when there's no
+ * session (tokens signed by your local API's secret). Release builds drop these `__DEV__` blocks and never read either.
  */
 export async function getSocialToken(): Promise<string | null> {
+  if (__DEV__) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- a require inside `if (__DEV__)` is dropped from release bundles; an import would not be
+    const fan = (require('./devFans') as typeof import('./devFans')).devFanToken();
+    if (fan) return fan;
+  }
   if (supabase) {
     try {
       const { data } = await supabase.auth.getSession();
