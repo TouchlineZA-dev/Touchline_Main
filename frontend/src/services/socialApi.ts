@@ -30,14 +30,19 @@ type TokenProvider = () => Promise<string | null> | string | null;
  * The social API needs a Supabase access token for every write. This web app's sign-in doesn't hold one yet, so
  * nothing is plugged in by default: reading works for everyone and writes ask for a token. When the web app moves to
  * Supabase Auth, register its session token here with setSocialTokenProvider.
- * Local testing only: in a dev build, VITE_SOCIAL_DEV_TOKEN (a token signed by your local API's secret) is used.
- * Production builds never read it.
+ * Local testing only: in a dev build, the selected local test fan's token (./socialDevFans) or VITE_SOCIAL_DEV_TOKEN
+ * (tokens signed by your local API's secret) is used. Production builds drop that branch and never read either.
  */
-let tokenProvider: TokenProvider = () =>
-    import.meta.env.DEV ? (import.meta.env.VITE_SOCIAL_DEV_TOKEN as string | undefined) || null : null;
+let tokenProvider: TokenProvider = import.meta.env.DEV
+    ? async () => (await import('./socialDevFans')).devFanToken() || (import.meta.env.VITE_SOCIAL_DEV_TOKEN as string | undefined) || null
+    : () => null;
+
+/** Fired on window when the token provider changes, so Fan Zone reloads its data as the new fan. */
+export const SOCIAL_TOKEN_EVENT = 'touchline:social-token';
 
 export const setSocialTokenProvider = (provider: TokenProvider) => {
     tokenProvider = provider;
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event(SOCIAL_TOKEN_EVENT));
 };
 
 export const getSocialToken = async (): Promise<string | null> => {

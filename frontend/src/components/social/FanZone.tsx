@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 import { ChatsCircle, Shield, Trophy, UserCircle } from '@/components/football/icons';
 import { isFinished } from '@/services/touchlineApi';
 import type { ApiFixture, ApiStanding } from '@/services/touchlineApi';
-import { checkSocialAvailability, getSocialToken, socialApi, SocialApiError } from '@/services/socialApi';
+import { checkSocialAvailability, getSocialToken, SOCIAL_TOKEN_EVENT, socialApi, SocialApiError } from '@/services/socialApi';
 import { HallOfFamePage, MotwCard } from './Awards';
 import { FixtureCalls } from './Calls';
 import { Card, Empty, Loading, SocialFeedbackProvider } from './common';
@@ -43,25 +43,35 @@ const TABS: Array<{ key: Tab; label: string }> = [
     { key: 'leaderboard', label: 'Leaderboard' }
 ];
 
-export const FanZone = ({
-    fixtures,
-    standings = [],
-    season = null,
-    target,
-    onTargetHandled
-}: {
+type FanZoneProps = {
     fixtures: ApiFixture[];
     standings?: ApiStanding[];
     season?: { id: number; name: string } | null;
     target: FanZoneTarget | null;
     onTargetHandled: () => void;
-}) => {
+};
+
+/** Where Fan Zone was, so a remount after the token changes reopens the same screen. */
+let lastPlace: { tab: Tab; stack: View[] } | null = null;
+
+export const FanZone = ({
+    fixtures,
+    standings = [],
+    season = null,
+    target,
+    onTargetHandled,
+    resume = false
+}: FanZoneProps & { resume?: boolean }) => {
     const [availability, setAvailability] = useState<'checking' | 'available' | 'coming_soon' | 'unreachable'>('checking');
-    const [tab, setTab] = useState<Tab>('matches');
-    const [stack, setStack] = useState<View[]>([{ name: 'home' }]);
+    const [tab, setTab] = useState<Tab>(() => (resume && lastPlace ? lastPlace.tab : 'matches'));
+    const [stack, setStack] = useState<View[]>(() => (resume && lastPlace ? lastPlace.stack : [{ name: 'home' }]));
     const [myUserId, setMyUserId] = useState<number | null>(null);
     const [isModerator, setIsModerator] = useState(false);
     const [unseen, setUnseen] = useState(0);
+
+    useEffect(() => {
+        lastPlace = { tab, stack };
+    }, [tab, stack]);
 
     useEffect(() => {
         let active = true;
@@ -135,10 +145,10 @@ export const FanZone = ({
             if (link.kind === 'home') setStack([{ name: 'home' }]);   // #/fanzone goes back to Fan Zone home
             else void openLink(link);
         };
-        handle();
+        if (!resume) handle();   // after a token change, stay where the fan was
         window.addEventListener('hashchange', handle);
         return () => window.removeEventListener('hashchange', handle);
-    }, [availability, openLink]);
+    }, [availability, openLink, resume]);
 
     const callFixtures = useMemo(() => roomFixtures(fixtures).filter((f) => !isFinished(f)), [fixtures]);
     const clubs = useMemo(() => standings.map((s) => ({ id: s.teamId, name: s.team })), [standings]);
@@ -292,4 +302,27 @@ export const FanZone = ({
     return <SocialFeedbackProvider>{content()}</SocialFeedbackProvider>;
 };
 
-export default FanZone;
+// Local testing only: the test-fan switcher. Production builds replace import.meta.env.DEV with false and drop it.
+const DevFanSwitcher = import.meta.env.DEV ? lazy(() => import('./DevFanSwitcher')) : null;
+
+/** Fan Zone, remounted (so every list and badge reloads) when the social token changes, on the same screen. */
+const FanZoneWithSession = (props: FanZoneProps) => {
+    const [version, setVersion] = useState(0);
+    useEffect(() => {
+        const onChange = () => setVersion((v) => v + 1);
+        window.addEventListener(SOCIAL_TOKEN_EVENT, onChange);
+        return () => window.removeEventListener(SOCIAL_TOKEN_EVENT, onChange);
+    }, []);
+    return (
+        <>
+            <FanZone key={version} {...props} resume={version > 0} />
+            {DevFanSwitcher && (
+                <Suspense fallback={null}>
+                    <DevFanSwitcher />
+                </Suspense>
+            )}
+        </>
+    );
+};
+
+export default FanZoneWithSession;
