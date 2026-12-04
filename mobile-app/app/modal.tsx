@@ -26,7 +26,8 @@ WebBrowser.maybeCompleteAuthSession();
 type Mode = 'start' | 'login' | 'register';
 type OAuthProvider = 'google' | 'apple';
 
-const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
+const close = () => (router.canGoBack() ? router.back() : router.replace('/(tabs)'));
+const goHome = () => router.replace('/(tabs)');
 const authConfigurationMessage =
   'Sign-in needs the Supabase project URL and public anon/publishable key. Add EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY to mobile-app/.env, then restart Expo.';
 
@@ -46,7 +47,7 @@ export default function StartScreen() {
       setMessage({ text: authConfigurationMessage, error: true });
       return;
     }
-    if (Platform.OS !== 'web' && Constants.expoVersion) {
+    if (Platform.OS !== 'web' && Constants.appOwnership === 'expo') {
       setMessage({
         text: 'Google and Apple sign-in need the Touchline development build. Expo Go cannot return from social sign-in. Email login still works here.',
         error: true,
@@ -83,7 +84,7 @@ export default function StartScreen() {
 
       const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
       if (exchangeError) throw exchangeError;
-      close();
+      goHome();
     } catch (error) {
       setMessage({
         text: error instanceof Error ? error.message : 'Social sign-in could not be completed. Please try again.',
@@ -111,7 +112,7 @@ export default function StartScreen() {
       if (mode === 'login') {
         const { error } = await signIn(email, password);
         if (error) setMessage({ text: error.message, error: true });
-        else close();
+        else goHome();
       } else {
         const { error } = await signUp(email, password, username || undefined);
         if (error) setMessage({ text: error.message, error: true });
@@ -150,7 +151,7 @@ export default function StartScreen() {
             <>
               <Text style={styles.signedInText}>Signed in as</Text>
               <Text style={styles.signedInEmail}>{user.email}</Text>
-              <TouchableOpacity style={styles.loginButton} onPress={close}>
+              <TouchableOpacity style={styles.loginButton} onPress={goHome}>
                 <Text style={styles.loginText}>Continue</Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => signOut()}>
