@@ -54,13 +54,23 @@ export default function StartScreen() {
       });
       return;
     }
+    setLoading(true);
     try {
       if (Platform.OS === 'web') {
-        const { error } = await supabase.auth.signInWithOAuth({
+        const redirectTo = window.location.origin;
+        const { data, error } = await supabase.auth.signInWithOAuth({
           provider,
-          options: { redirectTo: new URL('/', window.location.href).toString() },
+          options: { redirectTo, skipBrowserRedirect: true },
         });
-        if (error) setMessage({ text: error.message, error: true });
+        if (error) {
+          setMessage({ text: error.message, error: true });
+          return;
+        }
+        if (!data?.url) {
+          setMessage({ text: 'Sign-in could not start (no redirect URL returned).', error: true });
+          return;
+        }
+        window.location.assign(data.url);
         return;
       }
 
@@ -90,6 +100,8 @@ export default function StartScreen() {
         text: error instanceof Error ? error.message : 'Social sign-in could not be completed. Please try again.',
         error: true,
       });
+    } finally {
+      setLoading(false);
     }
   };
 
