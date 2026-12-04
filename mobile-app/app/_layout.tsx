@@ -98,6 +98,7 @@ function AuthenticatedRoutes() {
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="modal" options={{ presentation: 'fullScreenModal', headerShown: false }} />
+      <Stack.Screen name="auth/callback" options={{ headerShown: false, gestureEnabled: false }} />
       <Stack.Screen name="setup" options={{ gestureEnabled: false, headerShown: false }} />
     </Stack>
   );
