@@ -537,7 +537,6 @@ const PostCard = ({
             ) : (
                 post.body && !post.call && <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed">{post.body}</p>
             )}
-            {post.removed && <p className="mt-2 text-sm italic text-muted-foreground">Removed by the author</p>}
 
             <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                 <button type="button" onClick={vote} className={cn('flex items-center gap-1 hover:text-foreground', post.upvotedByMe && 'font-semibold text-primary')} aria-label="Upvote">

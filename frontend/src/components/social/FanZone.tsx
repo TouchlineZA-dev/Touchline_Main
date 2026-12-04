@@ -131,7 +131,9 @@ export const FanZone = ({
         if (availability !== 'available') return;
         const handle = () => {
             const link = parseLink(window.location.hash);
-            if (link && link.kind !== 'home') void openLink(link);
+            if (!link) return;
+            if (link.kind === 'home') setStack([{ name: 'home' }]);   // #/fanzone goes back to Fan Zone home
+            else void openLink(link);
         };
         handle();
         window.addEventListener('hashchange', handle);
