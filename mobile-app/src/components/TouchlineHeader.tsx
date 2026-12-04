@@ -41,7 +41,7 @@ export const TouchlineHeader: React.FC<HeaderProps> = ({ onProfilePress }) => {
       {profileOpen && user ? (
         <View style={styles.profileMenu}>
           <Text style={styles.profileEmail} numberOfLines={1}>{user.email ?? 'Touchline account'}</Text>
-          <TouchableOpacity style={styles.preferencesButton} onPress={() => { setProfileOpen(false); router.push('/modal'); }}>
+          <TouchableOpacity style={styles.preferencesButton} onPress={() => { setProfileOpen(false); router.push('/setup'); }}>
             <Ionicons name="shield-checkmark-outline" size={18} color="#175C3A" />
             <Text style={styles.preferencesText}>Team preferences</Text>
           </TouchableOpacity>

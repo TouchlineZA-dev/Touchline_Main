@@ -81,10 +81,10 @@ function AuthenticatedRoutes() {
   const pathname = usePathname();
 
   useEffect(() => {
-    if (isLoading || !user || pathname === '/modal') return;
+    if (isLoading || !user || pathname === '/setup') return;
     let active = true;
     api.getMe().then((profile) => {
-      if (active && !profile.favouriteClubId) router.replace('/modal');
+      if (active && !profile.favouriteClubId) router.replace('/setup');
     }).catch(() => {
       // Keep football browsing available if the profile API is temporarily down.
     });
