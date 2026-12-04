@@ -26,8 +26,11 @@ if (isReleaseBuild) {
   }
 }
 
+const normalizedApiBaseUrl = trimSlash(apiBaseUrl);
+
 export const AppConfig = {
-  apiBaseUrl: trimSlash(apiBaseUrl),
+  apiBaseUrl: !normalizedApiBaseUrl || normalizedApiBaseUrl.endsWith('/api/v1') ? normalizedApiBaseUrl : `${normalizedApiBaseUrl}/api/v1`,
+  newsApiBaseUrl: trimSlash(process.env.EXPO_PUBLIC_NEWS_API_BASE_URL || `http://${devHost}:3000/api`),
   requestTimeoutMs: 20000,
   supabaseUrl,
   supabaseAnonKey,
